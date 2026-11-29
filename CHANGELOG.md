@@ -3,16 +3,45 @@
 ## Unreleased
 
 ### Fixed
-* [[5244](https://github.com/microsoft/vscode-azurefunctions/issues/5244)] Register the `Microsoft.DurableTask` resource provider automatically when creating the first Durable Task Scheduler in a subscription, instead of showing a warning and stopping. If registration fails, stop before creating a resource group.
-* [[5128](https://github.com/microsoft/vscode-azurefunctions/issues/5128), [5286](https://github.com/microsoft/vscode-azurefunctions/pull/5286)] Initialize all gallery projects for VS Code, including language-specific debugging and tasks for Function Apps in subfolders.
-* [[4354](https://github.com/microsoft/vscode-azurefunctions/issues/4354), [4145](https://github.com/microsoft/vscode-azurefunctions/issues/4145), [5265](https://github.com/microsoft/vscode-azurefunctions/pull/5265)] Select a deployment slot instead of falling back to production when using Deploy to Slot.
-* Remove Python 3.10 from supported interpreters for local project creation.
-* Hide end-of-support .NET runtimes from the project creation picker using the tooling feed's UTC support deadlines.
-* Install Python requirements when creating a virtual environment and migrate legacy Python launch configurations without adding duplicates.
-* [[4192](https://github.com/microsoft/vscode-azurefunctions/issues/4192)] Sort Function Apps alphabetically in the deployment picker
-* [[5238](https://github.com/microsoft/vscode-azurefunctions/issues/5238), [5239](https://github.com/microsoft/vscode-azurefunctions/pull/5239)] Install npm dependencies automatically when creating JavaScript or TypeScript projects from Template Gallery.
-* [[5188](https://github.com/microsoft/vscode-azurefunctions/issues/5188), [5261](https://github.com/microsoft/vscode-azurefunctions/pull/5261)] Respect HTTP trigger methods when executing functions, including GET-only functions created from Template Gallery.
+* [[5330](https://github.com/microsoft/vscode-azurefunctions/pull/5330)] Register the `Microsoft.DurableTask` resource provider automatically when creating the first Durable Task Scheduler in a subscription, instead of showing a warning and stopping. If registration fails, stop before creating a resource group ([5244](https://github.com/microsoft/vscode-azurefunctions/issues/5244))
 
+## 1.23.0 - 2026-11-17
+
+### Overview
+This release adds **Connector Triggers** — create Function App projects that respond to events from connectors such as Office 365 Outlook, OneDrive, Teams, and Dataverse, with guided local debugging setup and deployment — and makes the **Template Gallery** the default Create New Project experience.
+
+### Added
+* [[5290](https://github.com/microsoft/vscode-azurefunctions/pull/5290), [5352](https://github.com/microsoft/vscode-azurefunctions/pull/5352)] Add **Connector Triggers**: choose a connector, language, and one or more polling or webhook events from the Template Gallery's Connectors tab to create a ready-to-run project ([5289](https://github.com/microsoft/vscode-azurefunctions/issues/5289), [5342](https://github.com/microsoft/vscode-azurefunctions/issues/5342), [5370](https://github.com/microsoft/vscode-azurefunctions/issues/5370))
+* [[5354](https://github.com/microsoft/vscode-azurefunctions/pull/5354), [5382](https://github.com/microsoft/vscode-azurefunctions/pull/5382)] Set up and authenticate Connector Trigger events when pressing F5, including Connector Namespace creation, connection reuse across events, and webhook debugging guidance ([5340](https://github.com/microsoft/vscode-azurefunctions/issues/5340), [5387](https://github.com/microsoft/vscode-azurefunctions/issues/5387))
+* [[5336](https://github.com/microsoft/vscode-azurefunctions/pull/5336), [5351](https://github.com/microsoft/vscode-azurefunctions/pull/5351), [5401](https://github.com/microsoft/vscode-azurefunctions/pull/5401)] Configure Function App settings and connection access when deploying a Connector Trigger project ([5334](https://github.com/microsoft/vscode-azurefunctions/issues/5334), [5347](https://github.com/microsoft/vscode-azurefunctions/issues/5347))
+
+### Changed
+* [[5221](https://github.com/microsoft/vscode-azurefunctions/pull/5221), [5284](https://github.com/microsoft/vscode-azurefunctions/pull/5284)] Use the **Template Gallery** by default for Create New Project, with the classic experience still available
+* [[5286](https://github.com/microsoft/vscode-azurefunctions/pull/5286), [5270](https://github.com/microsoft/vscode-azurefunctions/pull/5270)] Initialize Template Gallery projects for VS Code (including Function Apps in subfolders) and open the generated function files after creation ([5128](https://github.com/microsoft/vscode-azurefunctions/issues/5128))
+* [[5239](https://github.com/microsoft/vscode-azurefunctions/pull/5239)] Install npm dependencies automatically when creating JavaScript or TypeScript projects from the Template Gallery ([5238](https://github.com/microsoft/vscode-azurefunctions/issues/5238))
+* [[5251](https://github.com/microsoft/vscode-azurefunctions/pull/5251)] Hide end-of-support .NET runtimes and Python 3.10 when creating a project
+* [[5237](https://github.com/microsoft/vscode-azurefunctions/pull/5237)] Sort Function Apps alphabetically in the deployment picker ([4192](https://github.com/microsoft/vscode-azurefunctions/issues/4192))
+* [[5228](https://github.com/microsoft/vscode-azurefunctions/pull/5228)] Remove bundled Dapr function templates
+
+### Fixed
+* [[5265](https://github.com/microsoft/vscode-azurefunctions/pull/5265)] Deploy to the selected slot instead of production when using Deploy to Slot ([4354](https://github.com/microsoft/vscode-azurefunctions/issues/4354), [4145](https://github.com/microsoft/vscode-azurefunctions/issues/4145))
+* [[5261](https://github.com/microsoft/vscode-azurefunctions/pull/5261)] Respect HTTP trigger methods when executing functions, including GET-only functions ([5188](https://github.com/microsoft/vscode-azurefunctions/issues/5188))
+* [[5371](https://github.com/microsoft/vscode-azurefunctions/pull/5371)] Show Python versions installed through the Windows launcher when creating a project
+* [[5227](https://github.com/microsoft/vscode-azurefunctions/pull/5227)] Install Python requirements when creating a virtual environment and migrate legacy Python launch configurations without duplicates
+* [[5331](https://github.com/microsoft/vscode-azurefunctions/pull/5331)] Find `npm`, `dotnet`, and `func` from the login-shell PATH when VS Code's PATH is incomplete, as can happen on macOS
+* [[5169](https://github.com/microsoft/vscode-azurefunctions/pull/5169)] Fix skipped build tasks when debugging .NET isolated Functions
+* [[5212](https://github.com/microsoft/vscode-azurefunctions/pull/5212)] Block deployment to unsupported Python 3.15 Function Apps
+* [[5241](https://github.com/microsoft/vscode-azurefunctions/pull/5241), [5242](https://github.com/microsoft/vscode-azurefunctions/pull/5242), [5243](https://github.com/microsoft/vscode-azurefunctions/pull/5243)] Fix Node v4 Blob, MCP, Event Hub, and Durable Entity templates
+* [[5269](https://github.com/microsoft/vscode-azurefunctions/pull/5269)] Fix resource group name suggestions for Durable Task Scheduler
+* [[5320](https://github.com/microsoft/vscode-azurefunctions/pull/5320)] Refresh the workspace view after creating a project from a template
+* [[5235](https://github.com/microsoft/vscode-azurefunctions/pull/5235)] Fix the Core Tools update notification's Learn more link
+
+### Engineering
+* [[5266](https://github.com/microsoft/vscode-azurefunctions/pull/5266)] Add correlated creation and deployment workflow telemetry
+* [[5225](https://github.com/microsoft/vscode-azurefunctions/pull/5225), [5223](https://github.com/microsoft/vscode-azurefunctions/pull/5223)] Adopt shared engineering 1.2.0 build tooling and restore ESLint coverage for tests
+* [[5224](https://github.com/microsoft/vscode-azurefunctions/pull/5224), [5271](https://github.com/microsoft/vscode-azurefunctions/pull/5271)] Pin GitHub Actions to commit SHAs and fix CodeQL findings
+* [[5218](https://github.com/microsoft/vscode-azurefunctions/pull/5218), [5226](https://github.com/microsoft/vscode-azurefunctions/pull/5226)] Remove `xregexp` and replace `globby` with `tinyglobby`
+* Bump dependencies (`@microsoft/vscode-azext-*`, `simple-git`, `source-map-js`, `brace-expansion`)
 ## 1.22.2 - 2026-09-25
 
 ### Fixed

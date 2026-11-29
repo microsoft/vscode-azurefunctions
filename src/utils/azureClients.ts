@@ -56,3 +56,7 @@ export async function createResourcesClient(context: AzExtClientContext): Promis
         return createAzureClient(context, (await import('@azure/arm-resources')).ResourceManagementClient);
     }
 }
+
+export async function createResourceClient(context: AzExtClientContext): Promise<ResourceManagementClient> {
+    return createAzureClient(context, (await import('@azure/arm-resources')).ResourceManagementClient);
+}
