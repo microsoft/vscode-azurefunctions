@@ -7,6 +7,8 @@ import { type IActionContext, type IAzExtOutputChannel } from '@microsoft/vscode
 import { type AzureHostExtensionApi } from '@microsoft/vscode-azext-utils/hostapi';
 import { type AzureResourcesExtensionApi } from '@microsoft/vscode-azureresources-api';
 import { type DiagnosticCollection, type ExtensionContext } from 'vscode';
+import { type ChainInvocationRunner } from './azureInvoke/invocationRunner/ChainInvocationRunner';
+import { type InvocationCollection } from './azureInvoke/InvocationCollection';
 import { type EventGridCodeLensProvider } from './commands/executeFunction/eventGrid/EventGridCodeLensProvider';
 import { func } from './constants';
 import { type CentralTemplateProvider } from './templates/CentralTemplateProvider';
@@ -63,6 +65,8 @@ export namespace ext {
     export let currentExecutingFunctionNode: FunctionTreeItemBase | IFunction | undefined;
     export const fileToFunctionNodeMap = new Map<string, FunctionTreeItemBase | IFunction>();
     export let isExecutingFunction: boolean | undefined;
+    export let invocationCollection: InvocationCollection;
+    export let chainInvocationRunner: ChainInvocationRunner;
 }
 
 export enum TemplateSource {

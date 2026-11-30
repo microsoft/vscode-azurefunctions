@@ -12,6 +12,8 @@ import { AzExtResourceType, getAzureResourcesExtensionApi } from '@microsoft/vsc
 import * as vscode from 'vscode';
 import { FunctionAppResolver } from './FunctionAppResolver';
 import { FunctionsLocalResourceProvider } from './LocalResourceProvider';
+import { ChainInvocationRunner } from './azureInvoke/invocationRunner/ChainInvocationRunner';
+import { InvocationCollection } from './azureInvoke/InvocationCollection';
 import { createFunctionFromApi } from './commands/api/createFunctionFromApi';
 import { downloadAppSettingsFromApi } from './commands/api/downloadAppSettingsFromApi';
 import { revealTreeItem } from './commands/api/revealTreeItem';
@@ -43,6 +45,7 @@ import { validateFuncCoreToolsIsLatest } from './funcCoreTools/validateFuncCoreT
 import { getResourceGroupsApi } from './getExtensionApi';
 import { CentralTemplateProvider } from './templates/CentralTemplateProvider';
 import type { TestApi } from './testApi';
+import { AzureInvokeTreeDataProvider } from './tree/azureInvoke/AzureInvokeTreeDataProvider';
 import { DockerCliContainerClient } from './tree/durableTaskScheduler/ContainerClient';
 import { HttpDurableTaskSchedulerClient } from './tree/durableTaskScheduler/DurableTaskSchedulerClient';
 import { DurableTaskSchedulerDataBranchProvider } from './tree/durableTaskScheduler/DurableTaskSchedulerDataBranchProvider';
@@ -95,6 +98,17 @@ export async function activateInternal(context: vscode.ExtensionContext, perfSta
 
         const schedulerClient = new HttpDurableTaskSchedulerClient();
         const dataBranchProvider = new DurableTaskSchedulerDataBranchProvider(schedulerClient);
+
+        // Azure Invoke
+        ext.invocationCollection = new InvocationCollection();
+        ext.chainInvocationRunner = new ChainInvocationRunner(ext.invocationCollection);
+        const azureInvokeTreeDataProvider = new AzureInvokeTreeDataProvider(ext.invocationCollection, ext.chainInvocationRunner);
+        context.subscriptions.push(
+            azureInvokeTreeDataProvider,
+            ext.chainInvocationRunner,
+            ext.invocationCollection,
+            vscode.window.createTreeView('azureFunctions.azureInvoke', { treeDataProvider: azureInvokeTreeDataProvider }),
+        );
 
         registerCommands({
             dts: {
