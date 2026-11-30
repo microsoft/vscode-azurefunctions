@@ -12,6 +12,8 @@ import { ChainInvocationRunner } from '../../src/azureInvoke/invocationRunner/Ch
 import { type HttpInvocation, type HttpRequest } from '../../src/azureInvoke/models/httpSchema';
 import { AzureInvokeTreeDataProvider } from '../../src/tree/azureInvoke/AzureInvokeTreeDataProvider';
 import { InvocationItem } from '../../src/tree/azureInvoke/InvocationItem';
+import { InvocationEditorManager } from '../../src/webviews/azureInvoke/extension/InvocationEditorManager';
+import { getTestApi } from '../utils/testApiAccess';
 
 /** A local HTTP server with fixed routes for exercising requests, chains, and failures. */
 export const testServer = {
@@ -129,6 +131,20 @@ export function createInvoke() {
     };
 }
 
+export async function createInvokeWithEditors() {
+    const extensionContext = (await getTestApi()).extensionVariables.getContext();
+    assert.ok(extensionContext);
+    const invoke = createInvoke();
+    const editorManager = new InvocationEditorManager(extensionContext, invoke.collection);
+    return {
+        ...invoke, editorManager,
+        dispose(): void {
+            editorManager.dispose();
+            invoke.dispose();
+        },
+    };
+}
+
 export function getTreeItem(invoke: ReturnType<typeof createInvoke>, id: string): vscode.TreeItem {
     const items = invoke.provider.getChildren().flatMap(item => [item, ...invoke.provider.getChildren(item)]);
     const item = items.find(item => item instanceof InvocationItem && item.id === id);
@@ -147,4 +163,97 @@ export function invocation(): HttpInvocation {
             body: '{"hello":"world"}',
         }),
     };
+}
+
+const editorDocuments = new WeakMap<object, string>();
+let editorInteractionSequence = 0;
+
+/** Runs an interaction in the real webview and waits for the script to report its result. */
+export async function runEditorScript(editor: { readonly panel: vscode.WebviewPanel }, script: string): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    let subscription: vscode.Disposable | undefined;
+    try {
+        await new Promise<void>((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error('Azure Invoke editor did not finish the interaction.')), 10000);
+            subscription = editor.panel.webview.onDidReceiveMessage((message: unknown) => {
+                if (message && typeof message === 'object' && 'testResult' in message) {
+                    if (message.testResult === true) {
+                        resolve();
+                    } else {
+                        reject(new Error(String(message.testResult)));
+                    }
+                }
+            });
+            const html = editorDocuments.get(editor) ?? editor.panel.webview.html;
+            editorDocuments.set(editor, html);
+            const nonce = /nonce="([^"]+)"/.exec(html)?.[1];
+            assert.ok(nonce);
+            editor.panel.webview.html = html.replace('acquireVsCodeApi()', 'window.testApi = acquireVsCodeApi()')
+                .replace('</body>', `<script nonce="${nonce}" data-test-interaction="${++editorInteractionSequence}">
+                    async function waitFor(predicate) {
+                        if (predicate()) return;
+                        await new Promise((resolve, reject) => {
+                            const observer = new MutationObserver(check);
+                            const timer = setTimeout(() => finish(new Error('Editor state did not update: ' + predicate.toString())), 4000);
+                            function finish(error) {
+                                observer.disconnect();
+                                clearTimeout(timer);
+                                window.removeEventListener('message', check);
+                                if (error) reject(error); else resolve();
+                            }
+                            function check() {
+                                try {
+                                    if (predicate()) finish();
+                                } catch (error) {
+                                    finish(error);
+                                }
+                            }
+                            observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+                            window.addEventListener('message', check);
+                            check();
+                        });
+                    }
+                    (async () => {
+                        await waitFor(() => document.querySelector('#save'));
+                        ${script}
+                        window.testApi.postMessage({ command: 'ready', testResult: true });
+                    })().catch(error => window.testApi.postMessage({ command: 'ready', testResult: error.message }));
+                </script></body>`);
+        });
+    } finally {
+        clearTimeout(timer);
+        subscription?.dispose();
+    }
+}
+
+export function findInvocationTab(name?: string): vscode.Tab | undefined {
+    return vscode.window.tabGroups.all.flatMap(group => group.tabs).find(candidate =>
+        candidate.input instanceof vscode.TabInputWebview && candidate.input.viewType.includes('azureInvokeHttpRequest') &&
+        (name === undefined || candidate.label === name));
+}
+
+export async function waitForTabChange(predicate: () => boolean): Promise<void> {
+    if (predicate()) {
+        return;
+    }
+    await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+            subscription.dispose();
+            reject(new Error('The Azure Invoke tab did not update.'));
+        }, 5000);
+        const subscription = vscode.window.tabGroups.onDidChangeTabs(() => {
+            if (predicate()) {
+                clearTimeout(timer);
+                subscription.dispose();
+                resolve();
+            }
+        });
+    });
+}
+
+export async function waitForInvocationTab(name?: string): Promise<vscode.Tab> {
+    await waitForTabChange(() => !!findInvocationTab(name));
+    const tab = findInvocationTab(name);
+    assert.ok(tab);
+    return tab;
 }

@@ -36,6 +36,42 @@ suite('Azure Invoke collection and tree', () => {
 
     // ---- Session state and tree display ----
 
+    test('saves named snapshots without adding drafts or exposing request data in command arguments', () => {
+        const invoke = createInvoke();
+        try {
+            assert.deepStrictEqual(invoke.collection.list(), []);
+            const first = invoke.collection.createDraft();
+            const second = invoke.collection.createDraft();
+            assert.deepStrictEqual(invoke.collection.list(), []);
+            const saved = { ...first, name: 'My endpoint', request: request({ headers: [{ name: 'x-functions-key', value: 'example-key' }] }) };
+            invoke.collection.save(saved);
+            const item = getTreeItem(invoke, first.id);
+            assert.strictEqual(item.label, saved.name);
+            assert.strictEqual(item.command?.command, 'azureFunctions.azureInvoke.open');
+            const [node] = item.command?.arguments ?? [];
+            assert.ok(node instanceof InvocationItem);
+            assert.strictEqual(node.id, first.id);
+            assert.ok(!JSON.stringify(item.command?.arguments).includes('example-key'));
+            assert.deepStrictEqual(invoke.provider.getChildren(node), []);
+            saved.request.headers[0].value = 'unsaved edit';
+            assert.strictEqual(invoke.collection.get(first.id)?.request.headers[0].value, 'example-key');
+            const reopened = invoke.collection.get(first.id);
+            assert.ok(reopened);
+            reopened.request.headers[0].value = 'another unsaved edit';
+            assert.strictEqual(invoke.collection.get(first.id)?.request.headers[0].value, 'example-key');
+            invoke.collection.save({ ...reopened, name: 'Renamed endpoint' });
+            assert.strictEqual(invoke.collection.list().length, 1);
+            assert.strictEqual(invoke.collection.list()[0].name, 'Renamed endpoint');
+            assert.notStrictEqual(first.id, second.id);
+        } finally {
+            invoke.dispose();
+        }
+        assert.deepStrictEqual(invoke.collection.list(), []);
+        const nextSession = createInvoke();
+        assert.deepStrictEqual(nextSession.collection.list(), []);
+        nextSession.dispose();
+    });
+
     test('shows trigger types with last-run times and status icons instead of response descriptions', () => {
         const lastRun = new Date();
         function itemWithIcon(status: InvocationRunStatus | undefined, icon: string, color?: string): vscode.TreeItem {

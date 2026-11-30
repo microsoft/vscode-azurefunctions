@@ -32,6 +32,11 @@ export class InvocationItem implements TreeElementBase {
             tooltip: this.status ?
                 `${localize('azureInvoke.lastRun', 'Last run: {0}', this.status.lastRun.toLocaleString())}\n${this.getStatusText(this.status)}` :
                 localize('azureInvoke.notRun', 'Not run yet'),
+            command: {
+                command: 'azureFunctions.azureInvoke.open',
+                title: localize('azureInvoke.openInvocation', 'Open Invocation'),
+                arguments: [this],
+            },
         };
     }
 

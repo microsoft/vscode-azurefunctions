@@ -1,5 +1,5 @@
 ---
-applyTo: "src/azureInvoke/**,src/tree/azureInvoke/**,src/commands/azureInvoke/**,test/azureInvoke/**"
+applyTo: "src/azureInvoke/**,src/tree/azureInvoke/**,src/commands/azureInvoke/**,src/webviews/azureInvoke/**,test/azureInvoke/**"
 ---
 
 # Azure Invoke instructions
@@ -8,27 +8,29 @@ Azure Invoke is a framework for testing REST APIs and Azure Functions triggers i
 
 ## Organizing principles
 
-- Keep saved shapes and type guards in `src/azureInvoke/models/` so the extension and a browser bundle can share them. Put trigger-specific execution under `src/azureInvoke/triggers/<kind>/`. For example, HTTP URL substitution and transport belong in `triggers/http/`, not in the model.
-- Keep saved definitions in the collection and prerequisite ordering, output reuse, and run status in the chain runner. Commands call into that shared logic so they do not have to implement it separately. The tree only displays state.
-- Keep commands and the tree in their existing extension folders.
+- Keep saved shapes and type guards in `src/azureInvoke/models/` so the extension and browser bundle can share them. Put trigger-specific execution under `src/azureInvoke/triggers/<kind>/`. For example, HTTP URL substitution and transport belong in `triggers/http/`, not in the model or the editor.
+- Keep saved definitions in the collection and prerequisite ordering, output reuse, and run status in the chain runner. Commands and editors call into that shared logic so they do not have to implement it separately. The tree only displays state.
+- Keep commands, webviews, and the tree in their existing extension folders. Share tab management across triggers. Add a trigger-specific view when its fields or interactions differ.
 - HTTP is the only supported trigger today, and the runner still takes HTTP types. Use the first non-HTTP trigger to work out where shared orchestration ends and trigger-specific work begins. Start with explicit dispatch by trigger kind rather than a registry. Do not add placeholder models or folders.
 
 ## Components
 
-- **Collection**: `src/azureInvoke/InvocationCollection.ts`. Saved definitions for this VS Code session: name, URL, method, headers, query, body, group, and dependency links. Validates every save as a whole (unique IDs, no cycles, no missing prerequisites) and always returns copies. Knows nothing about HTTP transport or run results. Fires `onDidChange`.
+- **Collection**: `src/azureInvoke/InvocationCollection.ts`. Saved definitions for this VS Code session: name, URL, method, headers, query, body, group, and dependency links. Validates every save as a whole (unique IDs, no cycles, no missing prerequisites) and always returns copies. Knows nothing about HTTP, tabs, or run results. Fires `onDidChange`.
 - **Chain runner**: `src/azureInvoke/invocationRunner/ChainInvocationRunner.ts`. Sends a saved invocation, optionally with its prerequisite chain, and records each invocation's latest run status. Owns prerequisite outputs (reused only while their definitions and inputs are unchanged), run reservations (so overlapping runs cannot repeat side effects), and statuses. Reads the collection; never edits it. Fires `onDidChangeStatus`. `RunState.ts`, in the same folder, holds that state for the open collection; clearing the runner swaps in a fresh instance, so a run that finishes late writes only to the discarded one. `InvocationRunStatus.ts` defines the status model, and `InvocationRunOptions.ts` defines the options for `sendRequest`.
 - **Invocation runner**: `src/azureInvoke/invocationRunner/InvocationRunner.ts`. One invocation's single in-flight request: send, cancel, and the latest started/result messages. The chain runner keeps one per invocation.
-- **Shared models**: `src/azureInvoke/models/` holds the saved schema. `collectionSchema.ts` and `httpSchema.ts` export the current collection and HTTP invocation schemas, limits, and types, which they take from versioned files such as `httpSchemaV1.ts`. `httpRunModel.ts` defines HTTP run results and messages, which are never saved. See [Collection file versioning](#collection-file-versioning).
+- **Shared models**: `src/azureInvoke/models/` holds the saved schema and other models shared with the webview bundle. `collectionSchema.ts` and `httpSchema.ts` export the current collection and HTTP invocation schemas, limits, and types, which they take from versioned files such as `httpSchemaV1.ts`. `httpRunModel.ts` defines HTTP run results and messages, which are never saved. See [Collection file versioning](#collection-file-versioning). `src/webviews/azureInvoke/shared/invocationEditorProtocol.ts` holds the editor's webview messages, configuration, and labels.
 - **Trigger execution**: `src/azureInvoke/triggers/http/` contains HTTP-specific execution code. `validateRequestTemplate.ts` checks templates before prerequisites run; `resolveRequestBindings.ts` fills in values at send time. They share placeholder, URL authority, and JSON body rules in `requestTemplateRules.ts`. Preflight and transport use `prepareHttpRequest.ts` to validate the request and assemble its URL and headers. `sendHttpRequest.ts` enforces loopback at send time and handles transport errors. Add sibling folders as new triggers ship.
+- **Editor manager**: `src/webviews/azureInvoke/extension/InvocationEditorManager.ts`. The open editor tabs, at most one per invocation. Wires each tab's Save to the collection.
+- **Editor**: `src/webviews/azureInvoke/extension/InvocationEditor.ts`. One webview tab. Handles `ready`, `saveRequest`, `renameRequest` messages. Receives save as a callback; does not import the collection or runners.
 - **Tree**: `src/tree/azureInvoke/`. `AzureInvokeTreeDataProvider` only builds root items and refreshes on collection or status changes. `InvocationItem` and `InvocationGroupItem` render themselves.
-- **Commands**: `src/commands/azureInvoke/`. `(context, node?)` functions using `ext.invocationCollection` and `ext.chainInvocationRunner` (set in `src/extension.ts`). `openCollection.ts` and `saveCollection.ts` also own their file dialogs and confirmations.
+- **Commands**: `src/commands/azureInvoke/`. `(context, node?)` functions using `ext.invocationCollection`, `ext.chainInvocationRunner`, `ext.invocationEditorManager` (set in `src/extension.ts`). `openCollection.ts` and `saveCollection.ts` also own their file dialogs and confirmations.
 - **Collection helpers**: `httpInvocation.ts` validates and copies invocations and plans chains. `planInvocationChain` lists each prerequisite once, before the requests that need it, and always puts the target last; the chain runner relies on that order. `collectionFile.ts` reads and writes collection files using the schemas in `models/`.
 
 ## Flow
 
 Send: chain runner `sendRequest` -> collection for saved prerequisites -> bindings resolved from earlier outputs -> invocation runner sends -> status recorded -> tree refreshes.
 
-Opening a collection file: confirm, clear the chain runner, replace the collection. Run status must not carry over between collections.
+Opening a collection file: confirm, close all editors, clear the chain runner, replace the collection. Run status must not carry over between collections.
 
 ## Request bindings
 
@@ -55,7 +57,7 @@ Selectors can walk object properties and array indexes, such as `/body/items/0/i
 
 - URL variables are percent-encoded. They cannot change the destination, and `.` and `..` are rejected as substitution values in the URL.
 - Text bodies and enabled query and header values accept strings, numbers, and booleans. Placeholders go in values, not field names. Disabled entries are left alone.
-- Invoke does not send bodies with GET or HEAD. A send with a nonempty body fails preflight before any prerequisite runs.
+- Invoke does not send bodies with GET or HEAD. The editor disables the body field without clearing its contents. A send with a nonempty body fails preflight before any prerequisite runs.
 - Quote placeholders in JSON. A placeholder that fills an entire JSON string keeps the selected value's type, including objects, arrays, and `null`. A placeholder embedded in a longer string stays text and must select a string, number, or boolean.
 - `{{guid}}` generates one UUID per resolved request, shared by every use in that request. For example, a create request can send `{"clientId":"{{guid}}"}` and get back `204 No Content`. A follow-up lookup can bind to `/request/body/clientId` on the create invocation to reuse the UUID it sent. A new `{{guid}}` in the follow-up would generate a different UUID.
 
@@ -65,14 +67,15 @@ By default, `sendRequest` reuses current successful prerequisite outputs. With `
 
 ## Rules
 
-- Never put request data (URLs, headers, bodies, keys) in command arguments, tree item IDs, or telemetry.
+- Never put request data (URLs, headers, bodies, keys) in command arguments, tree item IDs, or telemetry. Tree commands pass `InvocationItem`, which holds only ID, name, and status.
 - Rely on Azure Tools' built-in telemetry masking; do not set `maskEntireErrorMessage`. Throw fixed, localized messages, replace transport or third-party errors where they are thrown (see `getRequestError` in `sendHttpRequest.ts`), and add any user value that can reach an error to `context.valuesToMask`.
 - Only loopback targets (`localhost`, `127.x.x.x`, `[::1]`) can be sent. Reject the whole chain before any prerequisite runs.
 - Validate before storing or sending; return copies, never stored objects.
-- Status belongs to the chain runner, definitions to the collection. Do not cache either in the tree.
-- Keep models browser-safe: no Node or vscode imports and no imports from outside `models/`.
+- Status belongs to the chain runner, definitions to the collection. Do not cache either in the tree or editors.
+- The webview bundle (`src/webviews/azureInvoke/views`) is browser code built by `esbuild.mjs`. For shared Azure Invoke code, import only from `../shared` or `src/azureInvoke/models/`. The webview's `tsconfig.json` checks every model, even if the webview does not import it. Keep models browser-safe: no Node or vscode imports and no imports from outside `models/`.
 - Use the native Save As dialog to name the file; there is no separate title in the collection format. Export warns about likely literal credentials in recognized headers, query parameters, URL credentials, and named JSON or form fields, including disabled rows. Users can cancel or select **Save Anyway** to write the file unchanged. If nothing is flagged, skip the credential warning and keep normal overwrite protection. The check cannot detect arbitrary secrets. Credential bindings are saved unresolved. Session saves and sends are unchanged.
 - `src/azureInvoke` never imports from `tree`, `commands`, `webviews`, or `chat`.
+- **Create Invocation...** opens the manual editor directly while only one trigger type is supported. Ask for a trigger type only when the choice changes which editor opens.
 - The tree shows ungrouped invocations above folders without changing collection order. Bindings and `dependsOn` still control execution order.
 
 ## Collection file versioning
@@ -120,7 +123,8 @@ Group related cases and give assertion regexes descriptive names. Keep suite-spe
 
 `test/azureInvoke/*.test.ts`, one suite per area, with fixtures in `azureInvokeTestUtils.ts`:
 
-- `createInvoke()` builds an isolated collection and chain runner; dispose them in `finally`.
+- `createInvoke()` / `createInvokeWithEditors()` build isolated instances; dispose them in `finally`.
 - `useInvokeTestServer()` runs a local HTTP server for the suite; `testServer` exposes its URL and request counters.
+- `runEditorScript` drives a real webview.
 
 Run `npm run build:esbuild`, then `npx vscode-test --grep "Azure Invoke"`.
