@@ -230,6 +230,8 @@ suite('Azure Invoke MCP tools', () => {
                     { name: 'accountPassword', sourceId: source, pointer: '/request/body/password' },
                 ],
             }, extras)).structuredContent.id;
+            const saved = invoke.collection.list().find(invocation => invocation.id === target);
+            assert.deepStrictEqual(saved?.request.dependsOn, [source], 'Binding sources were not saved in dependency order.');
             const listed = await list.executeMcp(undefined, extras);
             assert.deepStrictEqual(z.object({
                 structuredContent: z.object({ invocations: z.array(z.object({ id: z.string(), name: z.string(), method: z.string(), dependencyIds: z.array(z.string()) })) }),

@@ -28,8 +28,8 @@ When the user asks you to build, generate, or inventory requests, follow these s
 3. Read each endpoint's methods, route, parameters, request and response models, validation, and authentication requirements. A Functions route defaults to the function name when no route is set.
 4. Work out the base URL. Azure Functions runs locally at `http://localhost:7071` with the `api` route prefix unless `host.json` sets `extensions.http.routePrefix` or a task or launch configuration sets another port. The local Functions host does not require function keys.
 5. Group related invocations by feature or workflow, not by trigger type alone. For example, put Create account, Sign in, and Get account in `Accounts`, and put List orders and Create order in `Orders`. Reuse the exact label of an existing group when it fits. Leave existing invocations where they are and leave unrelated one-off invocations ungrouped.
-6. Plan dependencies before creating requests. For authenticated routes, follow the setup below. Call create_http_invocation for each endpoint that does not already have a request. Pass `group` when there is a matching group or a new group of related requests. Create prerequisites first and use the saved IDs they return in bindings.
-7. Summarize what you created by group. Explain what you skipped and name any requests that still need manual setup.
+6. Plan dependencies before creating requests. For authenticated routes, follow the setup below. Call create_http_invocation for each endpoint that does not already have a request. Pass `group` when there is a matching group or a new group of related requests. Create the requests that must run first before the requests that need them, and use the saved IDs they return in `dependsOn` and `bindings`.
+7. Summarize what you created by group. Explain what you skipped. Name any request that still needs manual setup and say what is missing, such as a secret or an existing resource ID.
 
 If the search finds no HTTP endpoints, say which patterns you searched for and ask the user where their API is defined.
 
@@ -37,7 +37,9 @@ If the search finds no HTTP endpoints, say which patterns you searched for and a
 - Only create requests for routes and methods that exist in source. Do not invent routes, duplicate scenarios, or negative tests unless the user asks for them.
 - By default, create one request per discovered method and route, with a neutral name of at most 60 characters, such as Get posts, Create post, or Get post by ID.
 - Fill bodies with valid synthetic data that satisfies the source validation. Use `{{guid}}` for unique values, for example `invoke-{{guid}}@example.com`. Never invent existing resource IDs or real credentials.
-- When a request needs another request's output, create the source request first, then link it with `bindings`, for example `{name: "postId", sourceId: "<id>", pointer: "/body/id"}`, and use `{{postId}}` in the URL, query, headers, or body. Use `dependsOn` for order-only prerequisites.
+- Set up each request so it succeeds the first time the user runs it. Fill in every request it must run first, every value it needs from them, required headers, and a valid body. The user should not have to finish the wiring by hand.
+- List the requests that must run first in `dependsOn`, in the order they should run. Include the requests you read values from. The editor's Dependencies tab shows this list top to bottom. List only the requests this one needs directly; their own prerequisites run before them automatically.
+- When a request needs another request's output, add a binding, for example `{name: "postId", sourceId: "<id>", pointer: "/body/id"}`, and use `{{postId}}` in the URL, query, headers, or body. Bind every value you can find in the source request or its response model instead of leaving a placeholder for the user.
 - Infer the local host URL from source and non-secret launch or task configuration. Prefer localhost. If a required detail cannot be inferred safely, ask one focused question with the question tool.
 - Creating a request does not send it. Requests appear in the Invoke view for this VS Code session; the user selects Save Collection to keep them after VS Code closes.
 

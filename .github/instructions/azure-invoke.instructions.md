@@ -85,6 +85,7 @@ For example, if `get-account` returns `{"active":false}`, a dependent request ca
 - `src/azureInvoke` never imports from `tree`, `commands`, `webviews`, or `chat`.
 - **Create Invocation...** opens the manual editor directly while only one trigger type is supported. Ask for a trigger type only when the choice changes which editor opens.
 - **Build Invocations with Copilot...** is a separate action in the empty Invoke view, view menu, and Command Palette. It opens the Azure Invoke agent to add invocations for supported triggers without replacing the collection, running invocations, or editing project files. Keep its label and prompt independent of trigger type.
+- The agent fills in each new invocation's dependencies (`dependsOn`, in run order) and the variables filled from them (`bindings`) so it can run the first time without manual wiring. `create_http_invocation` appends binding sources missing from `dependsOn`, so agent-created requests are saved the same way as editor saves.
 - The agent groups new invocations by feature or workflow using the saved `group` field. Reuse existing group labels when they fit. The tree shows ungrouped invocations above folders without changing collection order. Bindings and `dependsOn` still control execution order.
 
 ## Collection file versioning

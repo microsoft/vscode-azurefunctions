@@ -8,7 +8,7 @@ import { type CopilotTool } from '@microsoft/vscode-inproc-mcp';
 import { randomUUID } from 'crypto';
 import * as z from 'zod/mini';
 import { type InvocationCollection } from '../../../azureInvoke/InvocationCollection';
-import { type HttpInvocation } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies, type HttpInvocation } from '../../../azureInvoke/models/httpSchema';
 import { localize } from '../../../localize';
 import { httpInvocationInputSchema } from './invocationSchemas';
 
@@ -25,7 +25,8 @@ export function createHttpInvocationTool(collection: InvocationCollection): Copi
         title: localize('azureInvoke.createHttpInvocation', 'Azure Invoke: Create API request'),
         description: 'Save a reusable HTTP request for this session and return its ID without sending it. Defaults to GET. ' +
             'Set group to place related invocations in the same folder in the Invoke view. ' +
-            'Create prerequisites first. Use dependsOn for ordering, {{name}} bindings to reuse values, and {{guid}} for one UUID per run.',
+            'Create the requests that must run first before the ones that need them. List them in dependsOn in run order, including the sources of bindings. ' +
+            'Use {{name}} bindings to reuse values from them and {{guid}} for one UUID per run.',
         inputSchema: httpInvocationInputSchema,
         outputSchema: createHttpInvocationOutputSchema,
         annotations: {
@@ -57,8 +58,10 @@ export function createHttpInvocationTool(collection: InvocationCollection): Copi
 
 /**
  * Fills in missing request fields, assigns a new ID, and saves the definition without sending it.
+ * Binding sources missing from `dependsOn` are appended to it, matching what the editor's Dependencies tab saves.
  */
 function saveHttpInvocation(collection: InvocationCollection, input: z.infer<typeof httpInvocationInputSchema>): HttpInvocation {
+    const dependsOn = getRequestDependencies(input);
     const invocation: HttpInvocation = {
         id: randomUUID(),
         name: input.name.trim(),
@@ -70,7 +73,7 @@ function saveHttpInvocation(collection: InvocationCollection, input: z.infer<typ
             query: input.query ?? [],
             body: input.body ?? '',
             ...(input.bindings?.length ? { bindings: input.bindings } : {}),
-            ...(input.dependsOn?.length ? { dependsOn: input.dependsOn } : {}),
+            ...(dependsOn.length ? { dependsOn } : {}),
         },
     };
 
