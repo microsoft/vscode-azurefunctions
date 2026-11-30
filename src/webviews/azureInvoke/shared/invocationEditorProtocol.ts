@@ -214,13 +214,25 @@ export interface DependencyLabels {
      */
     prerequisites: string;
     /**
+     * Short description under the prerequisites heading.
+     */
+    prerequisitesHint: string;
+    /**
      * Heading of the section that links `{{name}}` placeholders to values from other requests.
      */
     values: string;
     /**
+     * Description under the linked values heading, with example selectors.
+     */
+    valuesHint: string;
+    /**
      * Caption above a linked value's variable name field.
      */
     name: string;
+    /**
+     * Tooltip of a linked value's variable field: placeholder syntax, JSON typing, and `{{guid}}`.
+     */
+    nameTooltip: string;
     /**
      * Caption above a linked value's source request picker, and the accessible name of every request picker's search field.
      */
@@ -229,6 +241,10 @@ export interface DependencyLabels {
      * Caption above a linked value's selector field, such as `/body/id`.
      */
     pointer: string;
+    /**
+     * Tooltip of a linked value's selector field, explaining `/request/body` selectors.
+     */
+    pointerTooltip: string;
     /**
      * Accessible name of a picker's list of requests.
      */
@@ -254,11 +270,15 @@ export interface DependencyLabels {
      */
     remove: string;
     /**
-     * Help text at the top of the tab explaining selectors, placeholders, and Send versus Run chain.
-     */
-    hint: string;
-    /**
      * Button in the request bar that runs the prerequisites, then this request. Shown only when there are prerequisites.
      */
     runChain: string;
+    /**
+     * Tooltip of Run chain, warning that it reruns prerequisites.
+     */
+    runChainTooltip: string;
+    /**
+     * Tooltip of Send while the request has prerequisites, explaining that it reuses their results.
+     */
+    sendTooltip: string;
 }

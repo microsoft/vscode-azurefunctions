@@ -159,6 +159,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
     // Run chain is shown only when there is at least one prerequisite to run.
     const runChain = getElement<HTMLButtonElement>('#run-chain');
     runChain.textContent = labels.dependencies.runChain;
+    runChain.title = labels.dependencies.runChainTooltip;
     getElement('#dependencies-tab').textContent = labels.dependencies.title;
     const dependencies = new ResponseBindingsEditor(configuration.request, configuration.sources ?? [], labels.dependencies, () => {
         markDirty();
@@ -167,10 +168,12 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
     getElement('#dependencies-panel').append(dependencies.element);
 
     /**
-     * Shows Run chain only while the request has prerequisites.
+     * Shows Run chain, and explains that Send reuses prerequisite results, only while the request has prerequisites.
      */
     function updateChain(): void {
-        runChain.hidden = !getRequestDependencies(dependencies.read()).length;
+        const hasPrerequisites = getRequestDependencies(dependencies.read()).length > 0;
+        runChain.hidden = !hasPrerequisites;
+        getElement('#send').title = hasPrerequisites ? labels.dependencies.sendTooltip : '';
     }
     updateChain();
 

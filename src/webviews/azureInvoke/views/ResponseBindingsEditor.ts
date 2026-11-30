@@ -41,9 +41,6 @@ export class ResponseBindingsEditor {
             this.onChange();
         });
         this.prerequisitePicker.input.setAttribute('aria-label', labels.prerequisites);
-        const hint = document.createElement('p');
-        hint.className = 'hint';
-        hint.textContent = labels.hint;
         const heading = document.createElement('h3');
         heading.textContent = labels.prerequisites;
         this.prerequisites.className = 'prerequisite-list';
@@ -57,7 +54,10 @@ export class ResponseBindingsEditor {
             this.onChange();
             this.rows[this.rows.length - 1].name.focus();
         });
-        this.element.append(hint, heading, this.prerequisitePicker.element, this.prerequisites, valuesHeading, this.list, this.add);
+        this.element.append(
+            heading, createHint(labels.prerequisitesHint), this.prerequisitePicker.element, this.prerequisites,
+            valuesHeading, createHint(labels.valuesHint), this.list, this.add,
+        );
         this.set(request);
     }
 
@@ -103,10 +103,14 @@ export class ResponseBindingsEditor {
         pointer.value = binding.pointer;
         pointer.placeholder = '/body/id';
         pointer.maxLength = 1000;
-        for (const [control, text] of [[name, this.labels.name], [source.element, this.labels.source], [pointer, this.labels.pointer]] as const) {
+        const fields = [[name, this.labels.name, this.labels.nameTooltip], [source.element, this.labels.source, ''], [pointer, this.labels.pointer, this.labels.pointerTooltip]] as const;
+        for (const [control, text, tooltip] of fields) {
             const label = document.createElement('label');
             const caption = document.createElement('span');
             caption.textContent = text;
+            if (tooltip) {
+                label.title = tooltip;
+            }
             label.append(caption, control);
             element.append(label);
             if (control !== source.element) {
@@ -162,4 +166,11 @@ export class ResponseBindingsEditor {
             this.prerequisites.append(label);
         }
     }
+}
+
+function createHint(text: string): HTMLParagraphElement {
+    const hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = text;
+    return hint;
 }
