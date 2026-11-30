@@ -9,14 +9,23 @@ Azure Invoke is a framework for testing REST APIs and Azure Functions triggers i
 ## Organizing principles
 
 - Keep saved shapes and type guards in `src/azureInvoke/models/` so the extension and a browser bundle can share them. Put trigger-specific execution under `src/azureInvoke/triggers/<kind>/`. For example, HTTP URL substitution and transport belong in `triggers/http/`, not in the model.
-- HTTP is the only supported trigger today. Use the first non-HTTP trigger to work out where shared code ends and trigger-specific work begins. Do not add placeholder models or folders.
+- Keep saved definitions in the collection and prerequisite ordering, output reuse, and run status in the chain runner. Callers use that shared logic so they do not have to implement it separately.
+- HTTP is the only supported trigger today, and the runner still takes HTTP types. Use the first non-HTTP trigger to work out where shared orchestration ends and trigger-specific work begins. Start with explicit dispatch by trigger kind rather than a registry. Do not add placeholder models or folders.
 
 ## Components
 
 - **Collection**: `src/azureInvoke/InvocationCollection.ts`. Saved definitions for this VS Code session: name, URL, method, headers, query, body, group, and dependency links. Validates every save as a whole (unique IDs, no cycles, no missing prerequisites) and always returns copies. Knows nothing about HTTP transport or run results. Fires `onDidChange`.
+- **Chain runner**: `src/azureInvoke/invocationRunner/ChainInvocationRunner.ts`. Sends a saved invocation, optionally with its prerequisite chain, and records each invocation's latest run status. Owns prerequisite outputs (reused only while their definitions and inputs are unchanged), run reservations (so overlapping runs cannot repeat side effects), and statuses. Reads the collection; never edits it. Fires `onDidChangeStatus`. `RunState.ts`, in the same folder, holds that state for the open collection; clearing the runner swaps in a fresh instance, so a run that finishes late writes only to the discarded one. `InvocationRunStatus.ts` defines the status model, and `InvocationRunOptions.ts` defines the options for `sendRequest`.
+- **Invocation runner**: `src/azureInvoke/invocationRunner/InvocationRunner.ts`. One invocation's single in-flight request: send, cancel, and the latest started/result messages. The chain runner keeps one per invocation.
 - **Shared models**: `src/azureInvoke/models/` holds the saved schema. `collectionSchema.ts` and `httpSchema.ts` export the current collection and HTTP invocation schemas, limits, and types, which they take from versioned files such as `httpSchemaV1.ts`. `httpRunModel.ts` defines HTTP run results and messages, which are never saved. See [Collection file versioning](#collection-file-versioning).
 - **Trigger execution**: `src/azureInvoke/triggers/http/` contains HTTP-specific execution code. `validateRequestTemplate.ts` checks templates before prerequisites run; `resolveRequestBindings.ts` fills in values at send time. They share placeholder, URL authority, and JSON body rules in `requestTemplateRules.ts`. Preflight and transport use `prepareHttpRequest.ts` to validate the request and assemble its URL and headers. `sendHttpRequest.ts` enforces loopback at send time and handles transport errors. Add sibling folders as new triggers ship.
-- **Collection helpers**: `httpInvocation.ts` validates and copies invocations and plans chains. `planInvocationChain` lists each prerequisite once, before the requests that need it, and always puts the target last. `collectionFile.ts` reads and writes collection files using the schemas in `models/`.
+- **Collection helpers**: `httpInvocation.ts` validates and copies invocations and plans chains. `planInvocationChain` lists each prerequisite once, before the requests that need it, and always puts the target last; the chain runner relies on that order. `collectionFile.ts` reads and writes collection files using the schemas in `models/`.
+
+## Flow
+
+Send: chain runner `sendRequest` -> collection for saved prerequisites -> bindings resolved from earlier outputs -> invocation runner sends -> status recorded -> `onDidChangeStatus` fires.
+
+Clearing the chain runner discards every status and prerequisite output. Run status must not carry over between collections.
 
 ## Request bindings
 
@@ -26,9 +35,9 @@ Each binding makes its `sourceId` a prerequisite because the request needs that 
 
 Binding names are case-sensitive and use 1 to 64 ASCII letters, digits, underscores, or hyphens. A digit can come first, but a hyphen cannot. For example, `{{2fa-code}}` is valid. These names are local aliases, so they do not have to match the field names in the API response. `guid` is reserved.
 
-Run `validateRequestTemplate` on every request in a chain before any of them is sent. Preflight checks for a fixed HTTP(S) authority, known variable names, valid field names, and valid JSON when a JSON body uses placeholders. It prepares the request with stand-in values, so it cannot catch a missing field or an unusable value in a real result. The HTTP transport rejects targets that are not loopback.
+The chain runner calls `validateRequestTemplate` for every request it will send before any of them run. Preflight checks for a fixed HTTP(S) authority, known variable names, valid field names, and valid JSON when a JSON body uses placeholders. It prepares the request with stand-in values, so it cannot catch a missing field or an unusable value in a real result. The runner also checks that the targets are loopback, and the HTTP transport enforces that independently.
 
-At send time, `resolveRequestBindings` reads the prerequisite results it is given:
+At send time, `resolveRequestBindings` reads the prerequisite results the chain runner supplies:
 
 | Selector | Reads |
 | --- | --- |
@@ -49,13 +58,14 @@ Selectors can walk object properties and array indexes, such as `/body/items/0/i
 
 For example, if `get-account` returns `{"active":false}`, a dependent request can bind `{"name":"active","sourceId":"get-account","pointer":"/body/active"}`. Its body template `{"active":"{{active}}","label":"active={{active}}"}` resolves to `{"active":false,"label":"active=false"}`.
 
-The resolver returns a new request and never writes substituted values back into the saved template.
+By default, `sendRequest` reuses current successful prerequisite outputs. With `runDependencies: true`, it reruns the prerequisites. The chain runner owns freshness checks and blocks a dependent request if a prerequisite has no current successful result. The resolver returns a new request and never writes substituted values back into the saved template.
 
 ## Rules
 
 - Rely on Azure Tools' built-in telemetry masking; do not set `maskEntireErrorMessage`. Throw fixed, localized messages, replace transport or third-party errors where they are thrown (see `getRequestError` in `sendHttpRequest.ts`), and add any user value that can reach an error to `context.valuesToMask`.
-- Only loopback targets (`localhost`, `127.x.x.x`, `[::1]`) can be sent.
+- Only loopback targets (`localhost`, `127.x.x.x`, `[::1]`) can be sent. Reject the whole chain before any prerequisite runs.
 - Validate before storing or sending; return copies, never stored objects.
+- Status belongs to the chain runner, definitions to the collection. Do not cache either anywhere else.
 - Keep models browser-safe: no Node or vscode imports and no imports from outside `models/`.
 - `src/azureInvoke` never imports from `tree`, `commands`, `webviews`, or `chat`.
 
@@ -104,7 +114,7 @@ Group related cases and give assertion regexes descriptive names. Keep suite-spe
 
 `test/azureInvoke/*.test.ts`, one suite per area, with fixtures in `azureInvokeTestUtils.ts`:
 
-- `createInvoke()` builds an isolated collection; dispose it in `finally`.
+- `createInvoke()` builds an isolated collection and chain runner; dispose them in `finally`.
 - `useInvokeTestServer()` runs a local HTTP server for the suite; `testServer` exposes its URL and request counters.
 
 Run `npm run build:esbuild`, then `npx vscode-test --grep "Azure Invoke"`.

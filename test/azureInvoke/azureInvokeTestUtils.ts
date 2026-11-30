@@ -6,6 +6,7 @@
 import { createServer, type Server } from 'http';
 import { type AddressInfo } from 'net';
 import { InvocationCollection } from '../../src/azureInvoke/InvocationCollection';
+import { ChainInvocationRunner } from '../../src/azureInvoke/invocationRunner/ChainInvocationRunner';
 import { type HttpInvocation, type HttpRequest } from '../../src/azureInvoke/models/httpSchema';
 
 /** A local HTTP server with fixed routes for exercising requests, chains, and failures. */
@@ -100,11 +101,23 @@ export function request(overrides: Partial<HttpRequest> = {}): HttpRequest {
     return { method: 'GET', url: `${testServer.baseUrl}/echo`, headers: [], query: [], body: '', ...overrides };
 }
 
+export function accountChain(): [HttpInvocation, HttpInvocation] {
+    return [
+        { id: 'create-account', name: 'Create account', request: request({ method: 'POST', url: `${testServer.baseUrl}/accounts`, body: '{}' }) },
+        {
+            id: 'get-account', name: 'Get account',
+            request: request({ url: `${testServer.baseUrl}/accounts/{{accountId}}`, bindings: [{ name: 'accountId', sourceId: 'create-account', pointer: '/body/id' }] }),
+        },
+    ];
+}
+
 export function createInvoke() {
     const collection = new InvocationCollection();
+    const chainRunner = new ChainInvocationRunner(collection);
     return {
-        collection,
+        collection, chainRunner,
         dispose(): void {
+            chainRunner.dispose();
             collection.dispose();
         },
     };
