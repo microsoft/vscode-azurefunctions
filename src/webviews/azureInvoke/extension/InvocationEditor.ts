@@ -14,7 +14,7 @@ import { isValidInvocationName } from '../../../azureInvoke/models/collectionSch
 import { type HttpResponse } from '../../../azureInvoke/models/httpRunModel';
 import { isHttpRequest, type HttpInvocation, type HttpRequest } from '../../../azureInvoke/models/httpSchema';
 import { localize } from '../../../localize';
-import { type HttpRequestViewConfiguration, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
+import { type HttpRequestViewConfiguration, type HttpResponseMessage, type InvocationSource } from '../shared/invocationEditorProtocol';
 import { getHttpRequestViewLabels } from './httpRequestLabels';
 
 /**
@@ -40,6 +40,7 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
             name: invocation.name,
             request: invocation.request,
             saved,
+            sources: execution.sources,
             labels: getHttpRequestViewLabels(),
         }, vscode.ViewColumn.Active, vscode.Uri.joinPath(context.extensionUri, 'resources', 'azure-functions.svg'), {
             distDir: path.join(context.extensionPath, 'dist', 'azureInvoke'),
@@ -83,6 +84,18 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
     }
 
     /**
+     * Updates the invocations the Dependencies tab can link to, and tells the webview if they changed.
+     */
+    public updateSources(sources: InvocationSource[]): void {
+        if (JSON.stringify(this.configuration.sources) !== JSON.stringify(sources)) {
+            this.configuration.sources = sources;
+            if (this.webviewReady) {
+                void this.postMessageQuietly('azureFunctions.azureInvoke.requestSources', { command: 'sources', sources });
+            }
+        }
+    }
+
+    /**
      * Sends the configuration in the page's script string. Apostrophes are escaped because
      * `encodeURIComponent` leaves them as-is, and they would end that string early.
      */
@@ -122,11 +135,12 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
     }
 
     /**
-     * The webview is listening: replay the latest run.
+     * The webview is listening: send the dependency sources, then replay the latest run.
      */
     private async onReady(context: IActionContext): Promise<void> {
         context.telemetry.suppressAll = true;
         this.webviewReady = true;
+        await this.postMessage({ command: 'sources', sources: this.configuration.sources ?? [] });
 
         // A tool may have started or finished a run before the tab was ready to receive updates.
         await Promise.all(this.runner.messages.map(message => this.postMessage(message)));
@@ -137,11 +151,12 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
      */
     private async onSendRequest(context: IActionContext, message: unknown): Promise<void> {
         const request = message && typeof message === 'object' && 'request' in message ? message.request : undefined;
+        const runDependencies = !!message && typeof message === 'object' && 'runDependencies' in message && message.runDependencies === true;
 
         // Remember the runner's last message, to tell later whether this attempt ever reached the runner.
         const previous = this.runner.messages.at(-1);
         try {
-            await this.sendRequest(context, request);
+            await this.sendRequest(context, request, { runDependencies });
         } catch (error) {
             // The runner already reported failures that happened after the request started.
             // If nothing new was published, the send failed before that, so report it here.
@@ -225,13 +240,17 @@ function getCallbackId(command: unknown): string {
 }
 
 /**
- * How an editor tab sends. A managed tab gets both from the editor manager.
+ * How an editor tab saves and sends. A managed tab gets all three from the editor manager.
  */
 interface HttpRequestExecution {
     /**
      * Runner shared with the chain runner, so runs started elsewhere show in this tab. If omitted, the tab owns its runner.
      */
     runner?: InvocationRunner;
+    /**
+     * Initial invocations the Dependencies tab can link to. Later changes arrive through `updateSources`.
+     */
+    sources?: InvocationSource[];
     /**
      * Sends the form's request through the chain runner. If omitted, the tab's own runner sends it.
      */

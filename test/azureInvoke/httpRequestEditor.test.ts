@@ -6,10 +6,11 @@
 import { registerOnActionStartHandler, TestUserInput } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
+import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
 import { formatResponseBody } from '../../src/webviews/azureInvoke/views/formatResponseBody';
 import { getTestApi } from '../utils/testApiAccess';
-import { compactResponseJson, createInvoke, createInvokeWithEditors, formattedResponseJson, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
+import { accountChain, compactResponseJson, createInvoke, createInvokeWithEditors, formattedResponseJson, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
 
 suite('Azure Invoke request editor', () => {
@@ -137,6 +138,118 @@ suite('Azure Invoke request editor', () => {
             invoke.collection.save(invocation);
         } finally {
             editor.panel.dispose();
+            invoke.dispose();
+        }
+    });
+
+    // ---- Authoring and running dependencies ----
+
+    test('dependency pickers filter by name or ID, support keyboard selection, and list only chosen prerequisites', async () => {
+        const invoke = await createInvokeWithEditors();
+        const sources = Array.from({ length: 30 }, (_, index) => ({ id: `source-${index}`, name: `Create resource ${index}`, request: request() }));
+        invoke.collection.saveMany(sources);
+        const target = { id: 'search-target', name: 'Search dependencies', request: request() };
+        const editor = invoke.editorManager.open(target, false);
+        try {
+            await runEditorScript(editor, `
+                document.querySelector('#dependencies-tab').click();
+                const section = document.querySelector('.response-bindings');
+                const picker = section.querySelector('.request-picker input');
+                if (section.querySelectorAll('.prerequisite-list label').length) throw new Error('Available requests were all listed.');
+                picker.focus();
+                picker.value = 'RESOURCE 29';
+                picker.dispatchEvent(new Event('input', { bubbles: true }));
+                if (section.querySelectorAll('.request-options [role="option"]').length !== 1) throw new Error('Case-insensitive filtering failed.');
+                picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+                if (!picker.getAttribute('aria-activedescendant')) throw new Error('Keyboard navigation is not accessible.');
+                picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                if (section.querySelectorAll('.prerequisite-list label').length !== 1) throw new Error('Selected prerequisite was not displayed.');
+                section.querySelector('.prerequisite-list input').click();
+                if (section.querySelectorAll('.prerequisite-list label').length) throw new Error('Removed prerequisite is still selected.');
+                section.querySelector(':scope > button').click();
+                const row = section.querySelector('.binding-row');
+                row.querySelector('input').value = 'accountId';
+                const source = row.querySelector('.request-picker input');
+                source.focus();
+                source.value = 'does not exist';
+                source.dispatchEvent(new Event('input', { bubbles: true }));
+                if (row.querySelector('.request-picker-empty').hidden) throw new Error('Empty search gives no feedback.');
+                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                source.value = 'source-7';
+                source.dispatchEvent(new Event('input', { bubbles: true }));
+                const options = row.querySelectorAll('[role="option"]');
+                if (options.length !== 1 || options[0].dataset.sourceId !== 'source-7') throw new Error('ID search selected the wrong request.');
+                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                if (source.value !== 'Create resource 7') throw new Error('Chosen request label is missing.');
+                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+                if (source.getAttribute('aria-expanded') !== 'false') throw new Error('Escape did not close the picker.');
+                if (!section.querySelector('.prerequisite-list input').disabled) throw new Error('Implied prerequisite can be removed.');
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled);
+            `);
+            assert.deepStrictEqual(invoke.collection.get(target.id)?.request.bindings, [{ name: 'accountId', sourceId: 'source-7', pointer: '/body/id' }]);
+            assert.strictEqual(invoke.collection.get(target.id)?.request.dependsOn, undefined);
+            const saved = invoke.collection.get(target.id);
+            assert.ok(saved);
+            editor.panel.dispose();
+            invoke.collection.save({ ...sources[7], name: 'Renamed source' });
+            await runEditorScript(invoke.editorManager.open(saved, true), `
+                await waitFor(() => document.querySelector('.binding-row .request-picker input').value === 'Renamed source');
+                if (document.documentElement.scrollWidth > window.innerWidth) throw new Error('Dependency picker overflows the page.');
+            `);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('users can author response links, run a chain, and reuse its output without repeating POST', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, target] = accountChain();
+        invoke.collection.save(source);
+        const editor = invoke.editorManager.open({ ...target, request: { ...target.request, bindings: undefined } }, false);
+        const before = testServer.receivedRequests;
+        const accounts = testServer.accountBodies.length;
+        try {
+            await runEditorScript(editor, `
+                document.querySelector('#dependencies-tab').click();
+                if (document.querySelectorAll('.prerequisite-list label').length) throw new Error('Every available request is listed as a prerequisite.');
+                document.querySelector('.response-bindings > button').click();
+                const row = document.querySelector('.binding-row');
+                row.querySelector('input').value = 'accountId';
+                const picker = row.querySelector('.request-picker input');
+                picker.focus();
+                picker.value = 'create acc';
+                picker.dispatchEvent(new Event('input', { bubbles: true }));
+                row.querySelector('[role="option"]').click();
+                row.querySelector('input').dispatchEvent(new Event('input', { bubbles: true }));
+                if (document.querySelector('#run-chain').hidden) throw new Error('Run chain is unavailable.');
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled);
+                // Send cannot run until a successful prerequisite result exists.
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#error').hidden);
+                if (!${invokeErrorPatterns.noSuccessfulPrerequisite}.test(document.querySelector('#error').textContent)) throw new Error('Missing prerequisites were not explained.');
+
+                document.querySelector('#run-chain').click();
+                await waitFor(() => !document.querySelector('#response-body').hidden);
+                const chainResponse = JSON.parse(document.querySelector('#response-body').textContent);
+                if (!chainResponse.id.startsWith('account/') || !chainResponse.id.endsWith(' ?#')) throw new Error('The response ID was not encoded into the URL correctly.');
+                if (!document.querySelector('#url').value.includes('{{accountId}}')) throw new Error('The variable was replaced in the saved definition.');
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#response-body').hidden);
+                if (JSON.parse(document.querySelector('#response-body').textContent).id !== chainResponse.id) throw new Error('Send did not reuse the prior result.');
+            `);
+            // The chain sends create and lookup; the final Send repeats only lookup.
+            assert.strictEqual(testServer.receivedRequests, before + 3);
+            assert.strictEqual(testServer.accountBodies.length, accounts + 1);
+            assert.deepStrictEqual(invoke.collection.get(target.id)?.request.bindings, target.request.bindings);
+            const content = serializeInvocationCollection(invoke.collection.list());
+            assert.ok(!content.includes(`account/${testServer.accountNumber} ?#`));
+            assert.deepStrictEqual(parseInvocationCollection(content), invoke.collection.list());
+            assert.strictEqual(invoke.editorManager.size, 1);
+        } finally {
             invoke.dispose();
         }
     });
