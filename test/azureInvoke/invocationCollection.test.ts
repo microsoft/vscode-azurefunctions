@@ -8,7 +8,7 @@ import * as fs from 'fs-extra';
 import * as path from 'path';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { currentCollectionVersion } from '../../src/azureInvoke/models/collectionSchema';
-import { createInvoke, invocation, useInvokeTestServer } from './azureInvokeTestUtils';
+import { createInvoke, invocation, request, useInvokeTestServer } from './azureInvokeTestUtils';
 
 // Match versioned inputs, including optional trigger suffixes, but not .expected.json files.
 const inputFixtureNamePattern = /^v\d+(?:-[\w-]+)?\.json$/;
@@ -47,6 +47,16 @@ suite('Azure Invoke collection', () => {
         const saved = invocation();
         assert.deepStrictEqual(parseInvocationCollection(serializeInvocationCollection([saved])), [saved]);
         assert.deepStrictEqual(parseInvocationCollection(serializeInvocationCollection([])), []);
+    });
+
+    test('saves a linked value as its source and selector, never a resolved value', () => {
+        const source = { ...invocation(), id: 'sign-in' };
+        const binding = { name: 'token', sourceId: source.id, pointer: '/body/accessToken', value: 'resolved-token' };
+        const target = { id: 'profile', name: 'Profile', request: request({ headers: [{ name: 'Authorization', value: 'Bearer {{token}}' }], bindings: [binding] }) };
+
+        const serialized = serializeInvocationCollection([source, target]);
+        assert.ok(!serialized.includes('resolved-token'));
+        assert.deepStrictEqual(parseInvocationCollection(serialized)[1].request.bindings, [{ name: 'token', sourceId: source.id, pointer: '/body/accessToken' }]);
     });
 
     test('rejects a whole collection when an entry has missing or unsupported version tags', () => {

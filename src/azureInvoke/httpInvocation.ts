@@ -32,7 +32,7 @@ export function copyInvocation(invocation: HttpInvocation): HttpInvocation {
             body: invocation.request.body,
             headers: invocation.request.headers.map(({ name, value, enabled }) => ({ name, value, ...(enabled === undefined ? {} : { enabled }) })),
             query: invocation.request.query.map(({ name, value, enabled }) => ({ name, value, ...(enabled === undefined ? {} : { enabled }) })),
-            ...(invocation.request.bindings?.length ? { bindings: invocation.request.bindings.map(binding => ({ ...binding })) } : {}),
+            ...(invocation.request.bindings?.length ? { bindings: invocation.request.bindings.map(({ name, sourceId, pointer }) => ({ name, sourceId, pointer })) } : {}),
             ...(invocation.request.dependsOn?.length ? { dependsOn: [...invocation.request.dependsOn] } : {}),
         },
     };
