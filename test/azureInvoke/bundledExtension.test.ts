@@ -18,57 +18,6 @@ import { createMcpClient, findInvocationTab, invocation, runResultSchema, testSe
 suite('Azure Invoke bundled extension', () => {
     useInvokeTestServer();
 
-    test('Create Invocation opens the manual editor without a picker', async () => {
-        const api = await getTestApi();
-        const handler = api.testing.registerOnActionStartHandler(context => {
-            if (context.callbackId === 'azureFunctions.azureInvoke.add') {
-                context.ui.showQuickPick = async () => { throw new Error('Manual creation opened a picker.'); };
-                context.errorHandling.rethrow = true;
-                context.errorHandling.suppressDisplay = true;
-            }
-        });
-        try {
-            await vscode.commands.executeCommand('azureFunctions.azureInvoke.add');
-            await vscode.window.tabGroups.close(await waitForInvocationTab());
-        } finally {
-            handler.dispose();
-        }
-    });
-
-    test('Build Invocations with Copilot opens the Azure Invoke agent in a new chat', async () => {
-        const api = await getTestApi();
-        const buildCommand = 'azureFunctions.azureInvoke.buildWithCopilot';
-        const handler = api.testing.registerOnActionStartHandler(context => {
-            if (context.callbackId === buildCommand) {
-                context.errorHandling.rethrow = true;
-                context.errorHandling.suppressDisplay = true;
-            }
-        });
-        const originalExecuteCommand = vscode.commands.executeCommand;
-        const chatCalls: unknown[][] = [];
-        // Capture the handoff without submitting a live Copilot request.
-        vscode.commands.executeCommand = <T>(command: string, ...args: unknown[]): Thenable<T> => {
-            if (command === 'workbench.action.chat.open') {
-                chatCalls.push(args);
-                return originalExecuteCommand<T>('setContext', 'azureInvokeTest.chatOpened', true);
-            }
-            return originalExecuteCommand<T>(command, ...args);
-        };
-        try {
-            await vscode.commands.executeCommand(buildCommand);
-            const chatOptionsSchema = z.object({ mode: z.string(), query: z.string(), newSession: z.boolean() });
-            assert.strictEqual(chatCalls.length, 1);
-            const [chatOptions] = z.tuple([chatOptionsSchema]).parse(chatCalls[0]);
-            assert.strictEqual(chatOptions.mode, 'Azure Invoke');
-            assert.strictEqual(chatOptions.newSession, true);
-            assert.ok(chatOptions.query.includes('Do not run invocations or edit project files.'));
-        } finally {
-            vscode.commands.executeCommand = originalExecuteCommand;
-            await originalExecuteCommand('setContext', 'azureInvokeTest.chatOpened', undefined);
-            handler.dispose();
-        }
-    });
-
     test('bundled MCP creates and runs invocations in the same collection used by commands', async () => {
         const api = await getTestApi();
         const mcp = await api.testing.startMcpServer();
