@@ -3,28 +3,39 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type HttpRequest, type HttpResponseBinding } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies, maxHttpDependencies, type HttpRequest } from '../../../azureInvoke/models/httpSchema';
 import { type DependencyLabels, type InvocationSource } from '../shared/invocationEditorProtocol';
 import { RequestPicker } from './RequestPicker';
 
-/** Live controls for one binding. The source picker stores an invocation ID, not its label. */
-interface BindingRow {
+/** Live controls for one value taken from a group's request. */
+interface ValueRow {
     name: HTMLInputElement;
-    source: RequestPicker;
     pointer: HTMLInputElement;
 }
 
-/** Edits ordering-only prerequisites and value links without resolving either one. */
+/** A request that runs first, with the values this request reads from it. */
+interface RequestGroup {
+    /** Saved invocation ID, not its display name. */
+    id: string;
+    element: HTMLElement;
+    title: HTMLElement;
+    values: HTMLElement;
+    addVariable: HTMLButtonElement;
+    rows: ValueRow[];
+}
+
+/**
+ * Edits the requests that run first and the values read from them, without resolving any value.
+ * `dependsOn` saves the list in display order, which is the run order. `bindings` saves each value's variable and selector.
+ */
 export class ResponseBindingsEditor {
     public readonly element = document.createElement('section');
-    private readonly prerequisites = document.createElement('div');
     private readonly list = document.createElement('div');
-    private readonly add = document.createElement('button');
-    /** Ordering-only IDs. Binding sources are derived from the rows instead. */
-    private readonly explicit = new Set<string>();
-    private readonly rows: BindingRow[] = [];
-    private readonly prerequisitePicker: RequestPicker;
+    private readonly groups: RequestGroup[] = [];
+    private readonly picker: RequestPicker;
     private sources: InvocationSource[];
+    /** Group being dragged by its grip, if any. */
+    private dragged: RequestGroup | undefined;
 
     public constructor(
         request: HttpRequest,
@@ -34,143 +45,201 @@ export class ResponseBindingsEditor {
     ) {
         this.element.className = 'response-bindings';
         this.sources = sources;
-        this.prerequisitePicker = new RequestPicker(sources, labels, id => {
-            this.explicit.add(id);
-            this.prerequisitePicker.set('');
-            this.updatePrerequisites();
+        this.picker = new RequestPicker(sources, labels, id => {
+            this.appendGroup(id).addVariable.focus();
             this.onChange();
         });
-        this.prerequisitePicker.input.setAttribute('aria-label', labels.prerequisites);
-        const heading = document.createElement('h3');
-        heading.textContent = labels.prerequisites;
-        this.prerequisites.className = 'prerequisite-list';
-        const valuesHeading = document.createElement('h3');
-        valuesHeading.textContent = labels.values;
-        this.add.type = 'button';
-        this.add.className = 'secondary';
-        this.add.textContent = labels.add;
-        this.add.addEventListener('click', () => {
-            this.append({ name: '', sourceId: '', pointer: '/body/id' });
-            this.onChange();
-            this.rows[this.rows.length - 1].name.focus();
-        });
-        this.element.append(
-            heading, createHint(labels.prerequisitesHint), this.prerequisitePicker.element, this.prerequisites,
-            valuesHeading, createHint(labels.valuesHint), this.list, this.add,
-        );
+        const hint = document.createElement('p');
+        hint.className = 'hint';
+        hint.textContent = labels.hint;
+        this.list.className = 'dependency-list';
+        this.list.addEventListener('dragover', event => this.onDragOver(event));
+        this.list.addEventListener('drop', event => event.preventDefault());
+        this.element.append(hint, this.list, this.picker.element);
         this.set(request);
     }
 
-    /** Converts form controls back to saved link definitions, leaving empty lists absent. */
+    /** Converts form controls back to saved definitions, leaving empty lists absent. */
     public read(): Pick<HttpRequest, 'bindings' | 'dependsOn'> {
+        const bindings = this.groups.flatMap(group => group.rows.map(row => ({ name: row.name.value, sourceId: group.id, pointer: row.pointer.value })));
+        const dependsOn = this.groups.map(group => group.id);
         return {
-            ...(this.rows.length ? { bindings: this.rows.map(row => ({ name: row.name.value, sourceId: row.source.value, pointer: row.pointer.value })) } : {}),
-            ...(this.explicit.size ? { dependsOn: [...this.explicit] } : {}),
+            ...(bindings.length ? { bindings } : {}),
+            ...(dependsOn.length ? { dependsOn } : {}),
         };
     }
 
     public set(request: HttpRequest): void {
-        this.explicit.clear();
-        request.dependsOn?.forEach(id => this.explicit.add(id));
-        this.rows.length = 0;
+        this.groups.length = 0;
         this.list.replaceChildren();
-        this.add.disabled = false;
-        request.bindings?.forEach(binding => this.append(binding));
-        this.updatePrerequisites();
+        for (const id of getRequestDependencies(request)) {
+            const group = this.appendGroup(id);
+            for (const binding of request.bindings ?? []) {
+                if (binding.sourceId === id) {
+                    this.appendValue(group, binding.name, binding.pointer);
+                }
+            }
+        }
+        this.updateLimits();
     }
 
     public setSources(sources: InvocationSource[]): void {
         this.sources = sources;
-        for (const row of this.rows) {
-            row.source.setSources(sources);
+        for (const group of this.groups) {
+            group.title.textContent = this.getName(group.id);
         }
-        this.updatePrerequisites();
+        this.updateLimits();
     }
 
-    private append(binding: HttpResponseBinding): void {
+    private appendGroup(id: string): RequestGroup {
+        const element = document.createElement('div');
+        element.className = 'dependency-group';
+        element.dataset.sourceId = id;
+        const header = document.createElement('div');
+        header.className = 'dependency-header';
+        const grip = document.createElement('button');
+        grip.type = 'button';
+        grip.className = 'secondary grip';
+        grip.textContent = '\u283f';
+        grip.title = this.labels.reorder;
+        grip.setAttribute('aria-label', this.labels.reorder);
+        const title = document.createElement('span');
+        title.textContent = this.getName(id);
+        const remove = createRemoveButton(this.labels.removeRequest);
+        header.append(grip, title, remove);
+        const values = document.createElement('div');
+        values.className = 'dependency-values';
+        const addVariable = document.createElement('button');
+        addVariable.type = 'button';
+        addVariable.className = 'secondary add-variable';
+        addVariable.textContent = `+ ${this.labels.addVariable}`;
+        element.append(header, values, addVariable);
+        this.list.append(element);
+
+        const group: RequestGroup = { id, element, title, values, addVariable, rows: [] };
+        this.groups.push(group);
+        addVariable.addEventListener('click', () => {
+            this.appendValue(group, '', '').name.focus();
+            this.onChange();
+        });
+        // Only the grip starts a drag, so text in the value fields stays selectable.
+        grip.addEventListener('pointerdown', () => element.draggable = true);
+        element.addEventListener('dragstart', event => {
+            this.dragged = group;
+            event.dataTransfer?.setData('text/plain', id);
+            element.classList.add('dragging');
+        });
+        element.addEventListener('dragend', () => {
+            element.draggable = false;
+            element.classList.remove('dragging');
+            this.dragged = undefined;
+            this.syncOrder();
+        });
+        grip.addEventListener('keydown', event => {
+            const offset = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+            const sibling = this.groups[this.groups.indexOf(group) + offset];
+            if (offset && sibling) {
+                event.preventDefault();
+                sibling.element.insertAdjacentElement(offset < 0 ? 'beforebegin' : 'afterend', element);
+                this.syncOrder();
+                grip.focus();
+            }
+        });
+        remove.addEventListener('click', () => {
+            this.groups.splice(this.groups.indexOf(group), 1);
+            element.remove();
+            this.updateLimits();
+            this.onChange();
+            this.picker.input.focus();
+        });
+        this.updateLimits();
+        return group;
+    }
+
+    private appendValue(group: RequestGroup, nameValue: string, pointerValue: string): ValueRow {
         const element = document.createElement('div');
         element.className = 'binding-row';
         const name = document.createElement('input');
-        name.value = binding.name;
+        name.value = nameValue;
         name.placeholder = 'accountId';
         name.maxLength = 64;
-        const source = new RequestPicker(this.sources, this.labels, () => {
-            this.updatePrerequisites();
-            this.onChange();
-        });
-        source.set(binding.sourceId);
         const pointer = document.createElement('input');
-        pointer.value = binding.pointer;
+        pointer.value = pointerValue;
         pointer.placeholder = '/body/id';
         pointer.maxLength = 1000;
-        const fields = [[name, this.labels.name, this.labels.nameTooltip], [source.element, this.labels.source, ''], [pointer, this.labels.pointer, this.labels.pointerTooltip]] as const;
+        const fields = [[name, this.labels.name, this.labels.nameTooltip], [pointer, this.labels.pointer, this.labels.pointerTooltip]] as const;
         for (const [control, text, tooltip] of fields) {
             const label = document.createElement('label');
             const caption = document.createElement('span');
             caption.textContent = text;
-            if (tooltip) {
-                label.title = tooltip;
-            }
+            label.title = tooltip;
             label.append(caption, control);
             element.append(label);
-            if (control !== source.element) {
-                control.addEventListener('input', () => {
-                    this.updatePrerequisites();
-                    this.onChange();
-                });
-            }
+            control.addEventListener('input', () => this.onChange());
         }
-        const row: BindingRow = { name, source, pointer };
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'secondary';
-        remove.textContent = '\u00d7';
-        remove.setAttribute('aria-label', this.labels.remove);
+        const row: ValueRow = { name, pointer };
+        const remove = createRemoveButton(this.labels.removeVariable);
         remove.addEventListener('click', () => {
-            this.rows.splice(this.rows.indexOf(row), 1);
+            // Removing the last value keeps the request in the list, so it still runs first.
+            group.rows.splice(group.rows.indexOf(row), 1);
             element.remove();
-            this.add.disabled = false;
-            this.updatePrerequisites();
+            this.updateLimits();
             this.onChange();
-            this.add.focus();
+            group.addVariable.focus();
         });
         element.append(remove);
-        this.list.append(element);
-        this.rows.push(row);
-        this.add.disabled = this.rows.length >= 100;
-        this.updatePrerequisites();
+        group.values.append(element);
+        group.rows.push(row);
+        this.updateLimits();
+        return row;
     }
 
-    private updatePrerequisites(): void {
-        const linked = new Set(this.rows.map(row => row.source.value).filter(Boolean));
-        const selected = new Set([...this.explicit, ...linked]);
-        const sources = [...selected].map(id => this.sources.find(source => source.id === id) ?? { id, name: this.labels.unavailable });
-        this.prerequisitePicker.setSources(this.sources.filter(source => !selected.has(source.id)));
-        this.prerequisites.replaceChildren();
-        for (const source of sources) {
-            const label = document.createElement('label');
-            const checkbox = document.createElement('input');
-            checkbox.type = 'checkbox';
-            checkbox.checked = this.explicit.has(source.id) || linked.has(source.id);
-            checkbox.disabled = linked.has(source.id);
-            checkbox.addEventListener('change', () => {
-                if (checkbox.checked) {
-                    this.explicit.add(source.id);
-                } else {
-                    this.explicit.delete(source.id);
-                }
-                this.updatePrerequisites();
-                this.onChange();
-            });
-            label.append(checkbox, document.createTextNode(source.name));
-            this.prerequisites.append(label);
+    /** Moves the dragged group above or below the group under the pointer. */
+    private onDragOver(event: DragEvent): void {
+        const dragged = this.dragged;
+        const target = (event.target as Element | null)?.closest<HTMLElement>('.dependency-group');
+        if (!dragged) {
+            return;
         }
+        event.preventDefault();
+        if (target && target !== dragged.element) {
+            const bounds = target.getBoundingClientRect();
+            target.insertAdjacentElement(event.clientY < bounds.top + bounds.height / 2 ? 'beforebegin' : 'afterend', dragged.element);
+        }
+    }
+
+    /** Reorders groups to match the page after a move, and reports a change only when the order changed. */
+    private syncOrder(): void {
+        const order = [...this.list.children];
+        const before = this.groups.map(group => group.id).join('\n');
+        this.groups.sort((a, b) => order.indexOf(a.element) - order.indexOf(b.element));
+        if (this.groups.map(group => group.id).join('\n') !== before) {
+            this.onChange();
+        }
+    }
+
+    /** Keeps saved lists within the schema limits, and offers only requests not already in the list. */
+    private updateLimits(): void {
+        const selected = new Set(this.groups.map(group => group.id));
+        this.picker.setSources(this.sources.filter(source => !selected.has(source.id)));
+        this.picker.input.disabled = this.groups.length >= maxHttpDependencies;
+        const values = this.groups.reduce((count, group) => count + group.rows.length, 0);
+        for (const group of this.groups) {
+            group.addVariable.disabled = values >= maxHttpDependencies;
+        }
+    }
+
+    private getName(id: string): string {
+        return this.sources.find(source => source.id === id)?.name ?? this.labels.unavailable;
     }
 }
 
-function createHint(text: string): HTMLParagraphElement {
-    const hint = document.createElement('p');
-    hint.className = 'hint';
-    hint.textContent = text;
-    return hint;
+function createRemoveButton(label: string): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary remove';
+    button.textContent = '\u00d7';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    return button;
 }

@@ -9,13 +9,13 @@ import { type DependencyLabels, type InvocationSource } from '../shared/invocati
 let pickerNumber = 0;
 
 /**
- * A searchable picker for choosing a saved invocation, following the ARIA combobox pattern.
- * Typing filters the list by name or ID. The picker's value is the chosen invocation's ID, while the input shows its name.
+ * A searchable picker for adding a saved invocation, following the ARIA combobox pattern.
+ * Typing filters the list by name or ID. Choosing one reports its ID and clears the field for the next search.
  */
 export class RequestPicker {
     /** Root element to add to the page. */
     public readonly element = document.createElement('div');
-    /** Text field the user types in. Shows the chosen invocation's name when not searching. */
+    /** Text field the user types in. */
     public readonly input = document.createElement('input');
     /** Options matching the current search. */
     private readonly list = document.createElement('ul');
@@ -24,8 +24,6 @@ export class RequestPicker {
 
     /** Invocations shown in the list, in the same order. */
     private matches: InvocationSource[] = [];
-    /** ID of the chosen invocation, or an empty string when nothing is chosen. */
-    private selected = '';
     /** Index in `matches` of the option highlighted with the arrow keys, or -1 when none is. */
     private active = -1;
 
@@ -42,36 +40,14 @@ export class RequestPicker {
         this.setUpEmptyMessage();
         this.element.append(this.input, this.list, this.empty);
 
-        // Focusing shows every option and selects the text, so typing replaces it as a search.
-        this.input.addEventListener('focus', () => {
-            this.input.select();
-            this.show('');
-        });
+        // Focusing shows every option.
+        this.input.addEventListener('focus', () => this.show(this.input.value));
         this.input.addEventListener('input', () => this.show(this.input.value));
 
-        // Leaving the field discards the search text and shows the chosen invocation's name again.
-        this.input.addEventListener('blur', () => {
-            this.close();
-            this.set(this.selected);
-        });
+        // Leaving the field discards the search text.
+        this.input.addEventListener('blur', () => this.clear());
 
         this.input.addEventListener('keydown', event => this.onKeyDown(event));
-    }
-
-    /**
-     * The chosen invocation's ID, not its name or the current search text.
-     */
-    public get value(): string {
-        return this.selected;
-    }
-
-    /**
-     * Chooses the invocation with `id`, or clears the choice when `id` is empty, without calling `onSelect`.
-     * If the invocation is no longer available, the input says so instead of showing a name.
-     */
-    public set(id: string): void {
-        this.selected = id;
-        this.input.value = id ? this.sources.find(source => source.id === id)?.name ?? this.labels.unavailable : '';
     }
 
     /**
@@ -79,10 +55,7 @@ export class RequestPicker {
      */
     public setSources(sources: InvocationSource[]): void {
         this.sources = sources;
-        if (document.activeElement !== this.input) {
-            // Not searching, so refresh the shown name in case the chosen invocation was renamed or removed.
-            this.set(this.selected);
-        } else if (!this.list.hidden) {
+        if (this.isOpen) {
             // Searching with the list open, so rerun the search against the new list.
             this.show(this.input.value);
         }
@@ -104,7 +77,7 @@ export class RequestPicker {
         this.input.autocomplete = 'off';
         this.input.spellcheck = false;
         this.input.setAttribute('role', 'combobox');
-        this.input.setAttribute('aria-label', this.labels.source);
+        this.input.setAttribute('aria-label', this.labels.addRequest);
         this.input.setAttribute('aria-autocomplete', 'list');
         this.input.setAttribute('aria-expanded', 'false');
     }
@@ -132,7 +105,7 @@ export class RequestPicker {
     }
 
     /**
-     * Handles the keyboard: arrows move the highlight, Enter chooses, and Escape closes and restores the name.
+     * Handles the keyboard: arrows move the highlight, Enter chooses, and Escape closes and clears the search.
      */
     private onKeyDown(event: KeyboardEvent): void {
         switch (event.key) {
@@ -140,8 +113,7 @@ export class RequestPicker {
                 event.preventDefault();
                 // Keep Escape from also reaching the surrounding page.
                 event.stopPropagation();
-                this.close();
-                this.set(this.selected);
+                this.clear();
                 break;
 
             case 'ArrowDown':
@@ -172,15 +144,14 @@ export class RequestPicker {
     }
 
     /**
-     * Chooses `source`, closes the list, and calls `onSelect`. Does nothing while the field is disabled.
+     * Reports `source` to `onSelect` and clears the search. Does nothing while the field is disabled.
      */
     private choose(source: InvocationSource): void {
         if (this.input.matches(':disabled')) {
             return;
         }
 
-        this.set(source.id);
-        this.close();
+        this.clear();
         this.onSelect(source.id);
     }
 
@@ -200,7 +171,7 @@ export class RequestPicker {
             option.id = `${this.list.id}-${index}`;
             option.dataset.sourceId = source.id;
             option.setAttribute('role', 'option');
-            option.setAttribute('aria-selected', String(source.id === this.selected));
+            option.setAttribute('aria-selected', 'false');
 
             const name = document.createElement('span');
             name.textContent = source.name;
@@ -244,5 +215,13 @@ export class RequestPicker {
         this.empty.hidden = true;
         this.input.setAttribute('aria-expanded', 'false');
         this.input.removeAttribute('aria-activedescendant');
+    }
+
+    /**
+     * Closes the list and empties the field.
+     */
+    private clear(): void {
+        this.close();
+        this.input.value = '';
     }
 }

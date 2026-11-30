@@ -36,7 +36,9 @@ Opening a collection file: confirm, close all editors, clear the chain runner, r
 
 A binding has a variable `name`, a source invocation ID `sourceId`, and a selector `pointer`. It supplies a value for `{{name}}` from the source invocation's result.
 
-Each binding makes its `sourceId` a prerequisite because the request needs that result. There's no need to list the same ID in `dependsOn`. Use `dependsOn` when a request needs to wait for another invocation without reading its output. `getRequestDependencies` combines both sources into one list of unique prerequisite IDs for the chain planner.
+Each binding makes its `sourceId` a prerequisite because the request needs that result. `dependsOn` lists prerequisites in run order, with or without bindings. `getRequestDependencies` combines both into one list of unique prerequisite IDs for the chain planner: `dependsOn` first, then binding sources it doesn't list. A prerequisite's own prerequisites still run before it.
+
+The editor's Dependencies tab shows one ordered list of requests. Each request in it holds the variables filled from it. Saving writes the whole list to `dependsOn` in display order, so the order users see, including after drag and drop, is the run order. Each variable is saved as a binding, a name plus a selector, and never as the value it resolves to.
 
 Binding names are case-sensitive and use 1 to 64 ASCII letters, digits, underscores, or hyphens. A digit can come first, but a hyphen cannot. For example, `{{2fa-code}}` is valid. These names are local aliases, so they do not have to match the field names in the API response. `guid` is reserved.
 

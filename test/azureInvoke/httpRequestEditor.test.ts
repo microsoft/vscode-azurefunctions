@@ -7,6 +7,7 @@ import { registerOnActionStartHandler, TestUserInput } from '@microsoft/vscode-a
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
+import { planInvocationChain } from '../../src/azureInvoke/httpInvocation';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
 import { formatResponseBody } from '../../src/webviews/azureInvoke/views/formatResponseBody';
 import { getTestApi } from '../utils/testApiAccess';
@@ -144,7 +145,7 @@ suite('Azure Invoke request editor', () => {
 
     // ---- Authoring and running dependencies ----
 
-    test('dependency pickers filter by name or ID, support keyboard selection, and list only chosen prerequisites', async () => {
+    test('Dependencies add requests by name or ID, keeps their order as the run order, and saves values under each request', async () => {
         const invoke = await createInvokeWithEditors();
         const sources = Array.from({ length: 30 }, (_, index) => ({ id: `source-${index}`, name: `Create resource ${index}`, request: request() }));
         invoke.collection.saveMany(sources);
@@ -155,49 +156,84 @@ suite('Azure Invoke request editor', () => {
                 document.querySelector('#dependencies-tab').click();
                 const section = document.querySelector('.response-bindings');
                 const picker = section.querySelector('.request-picker input');
-                if (section.querySelectorAll('.prerequisite-list label').length) throw new Error('Available requests were all listed.');
-                picker.focus();
-                picker.value = 'RESOURCE 29';
-                picker.dispatchEvent(new Event('input', { bubbles: true }));
+                const groups = () => [...section.querySelectorAll('.dependency-group')].map(group => group.dataset.sourceId).join();
+                const search = text => {
+                    picker.focus();
+                    picker.value = text;
+                    picker.dispatchEvent(new Event('input', { bubbles: true }));
+                };
+                const key = (element, name) => element.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+                const type = (input, text) => {
+                    input.value = text;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                };
+                if (groups()) throw new Error('Available requests were all listed.');
+
+                search('RESOURCE 29');
                 if (section.querySelectorAll('.request-options [role="option"]').length !== 1) throw new Error('Case-insensitive filtering failed.');
-                picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+                key(picker, 'ArrowDown');
                 if (!picker.getAttribute('aria-activedescendant')) throw new Error('Keyboard navigation is not accessible.');
-                picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-                if (section.querySelectorAll('.prerequisite-list label').length !== 1) throw new Error('Selected prerequisite was not displayed.');
-                section.querySelector('.prerequisite-list input').click();
-                if (section.querySelectorAll('.prerequisite-list label').length) throw new Error('Removed prerequisite is still selected.');
-                section.querySelector(':scope > button').click();
-                const row = section.querySelector('.binding-row');
-                row.querySelector('input').value = 'accountId';
-                const source = row.querySelector('.request-picker input');
-                source.focus();
-                source.value = 'does not exist';
-                source.dispatchEvent(new Event('input', { bubbles: true }));
-                if (row.querySelector('.request-picker-empty').hidden) throw new Error('Empty search gives no feedback.');
-                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-                source.value = 'source-7';
-                source.dispatchEvent(new Event('input', { bubbles: true }));
-                const options = row.querySelectorAll('[role="option"]');
-                if (options.length !== 1 || options[0].dataset.sourceId !== 'source-7') throw new Error('ID search selected the wrong request.');
-                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-                if (source.value !== 'Create resource 7') throw new Error('Chosen request label is missing.');
-                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-                source.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-                if (source.getAttribute('aria-expanded') !== 'false') throw new Error('Escape did not close the picker.');
-                if (!section.querySelector('.prerequisite-list input').disabled) throw new Error('Implied prerequisite can be removed.');
+                key(picker, 'Enter');
+                if (groups() !== 'source-29' || picker.value) throw new Error('The chosen request was not added.');
+                section.querySelector('.dependency-header .remove').click();
+                if (groups()) throw new Error('Removed request is still listed.');
+
+                search('does not exist');
+                if (section.querySelector('.request-picker-empty').hidden) throw new Error('Empty search gives no feedback.');
+                key(picker, 'Enter');
+                search('source-7');
+                const options = section.querySelectorAll('[role="option"]');
+                if (options.length !== 1 || options[0].dataset.sourceId !== 'source-7') throw new Error('ID search found the wrong request.');
+                key(picker, 'Enter');
+                search('source-3');
+                key(picker, 'Escape');
+                if (picker.getAttribute('aria-expanded') !== 'false' || picker.value) throw new Error('Escape did not close and clear the picker.');
+                search('source-3');
+                key(picker, 'Enter');
+                search('source-');
+                if ([...section.querySelectorAll('[role="option"]')].some(option => ['source-3', 'source-7'].includes(option.dataset.sourceId))) throw new Error('Listed requests can be added twice.');
+                key(picker, 'Escape');
+                if (groups() !== 'source-7,source-3') throw new Error('Requests are not listed in the order they were added.');
+
+                const [seven, three] = section.querySelectorAll('.dependency-group');
+                if (seven.querySelector('.dependency-header span').textContent !== 'Create resource 7') throw new Error('Request name is missing.');
+                seven.querySelector('.add-variable').click();
+                const row = seven.querySelector('.binding-row');
+                const [name, pointer] = row.querySelectorAll('input');
+                if (name.value || pointer.value || pointer.placeholder !== '/body/id') throw new Error('A new value should start empty, with an example.');
+                type(name, 'accountId');
+                type(pointer, '/body/id');
+                // Removing a request's last value keeps the request, so it still runs first.
+                three.querySelector('.add-variable').click();
+                three.querySelector('.binding-row .remove').click();
+                if (groups() !== 'source-7,source-3' || three.querySelector('.binding-row')) throw new Error('Removing the last value removed the request.');
+
+                key(three.querySelector('.grip'), 'ArrowUp');
+                if (groups() !== 'source-3,source-7') throw new Error('Arrow keys did not reorder.');
+                three.querySelector('.grip').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+                if (!three.draggable) throw new Error('The grip does not start a drag.');
+                three.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }));
+                const below = seven.getBoundingClientRect();
+                seven.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientY: below.bottom - 1 }));
+                three.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+                if (groups() !== 'source-7,source-3' || three.draggable) throw new Error('Dragging did not reorder.');
+                if (document.documentElement.scrollWidth > window.innerWidth) throw new Error('Dependencies overflow the page.');
                 document.querySelector('#save').click();
                 await waitFor(() => document.querySelector('#save').disabled);
             `);
-            assert.deepStrictEqual(invoke.collection.get(target.id)?.request.bindings, [{ name: 'accountId', sourceId: 'source-7', pointer: '/body/id' }]);
-            assert.strictEqual(invoke.collection.get(target.id)?.request.dependsOn, undefined);
             const saved = invoke.collection.get(target.id);
             assert.ok(saved);
+            assert.deepStrictEqual(saved.request.bindings, [{ name: 'accountId', sourceId: 'source-7', pointer: '/body/id' }]);
+            assert.deepStrictEqual(saved.request.dependsOn, ['source-7', 'source-3']);
+            assert.deepStrictEqual(planInvocationChain(saved, id => invoke.collection.get(id)).map(invocation => invocation.id), ['source-7', 'source-3', target.id]);
             editor.panel.dispose();
             invoke.collection.save({ ...sources[7], name: 'Renamed source' });
             await runEditorScript(invoke.editorManager.open(saved, true), `
-                await waitFor(() => document.querySelector('.binding-row .request-picker input').value === 'Renamed source');
-                if (document.documentElement.scrollWidth > window.innerWidth) throw new Error('Dependency picker overflows the page.');
+                await waitFor(() => document.querySelector('.dependency-header span').textContent === 'Renamed source');
+                const groups = [...document.querySelectorAll('.dependency-group')];
+                if (groups.map(group => group.dataset.sourceId).join() !== 'source-7,source-3') throw new Error('Reopening changed the order.');
+                if ([...groups[0].querySelectorAll('.binding-row input')].map(input => input.value).join() !== 'accountId,/body/id') throw new Error('Reopening lost the value.');
+                if (groups[1].querySelector('.binding-row')) throw new Error('Reopening added a value.');
             `);
         } finally {
             invoke.dispose();
@@ -214,16 +250,17 @@ suite('Azure Invoke request editor', () => {
         try {
             await runEditorScript(editor, `
                 document.querySelector('#dependencies-tab').click();
-                if (document.querySelectorAll('.prerequisite-list label').length) throw new Error('Every available request is listed as a prerequisite.');
-                document.querySelector('.response-bindings > button').click();
-                const row = document.querySelector('.binding-row');
-                row.querySelector('input').value = 'accountId';
-                const picker = row.querySelector('.request-picker input');
+                if (document.querySelector('.dependency-group')) throw new Error('Every available request is listed to run first.');
+                const picker = document.querySelector('.request-picker input');
                 picker.focus();
                 picker.value = 'create acc';
                 picker.dispatchEvent(new Event('input', { bubbles: true }));
-                row.querySelector('[role="option"]').click();
-                row.querySelector('input').dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector('[role="option"]').click();
+                document.querySelector('.add-variable').click();
+                for (const [input, value] of [...document.querySelectorAll('.binding-row input')].map((input, index) => [input, ['accountId', '/body/id'][index]])) {
+                    input.value = value;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                }
                 if (document.querySelector('#run-chain').hidden) throw new Error('Run chain is unavailable.');
                 document.querySelector('#save').click();
                 await waitFor(() => document.querySelector('#save').disabled);

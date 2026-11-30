@@ -210,65 +210,61 @@ export interface DependencyLabels {
      */
     title: string;
     /**
-     * Heading and accessible name of the picker for requests this one waits on.
+     * Short description at the top of the Dependencies tab.
      */
-    prerequisites: string;
+    hint: string;
     /**
-     * Short description under the prerequisites heading.
+     * Tooltip and accessible name of a dependency's grip, which drags it or moves it with the arrow keys.
      */
-    prerequisitesHint: string;
+    reorder: string;
     /**
-     * Heading of the section that links `{{name}}` placeholders to values from other requests.
+     * Accessible name of the picker that adds a dependency.
      */
-    values: string;
+    addRequest: string;
     /**
-     * Description under the linked values heading, with example selectors.
+     * Accessible name of the button that removes a dependency and its variables.
      */
-    valuesHint: string;
+    removeRequest: string;
     /**
-     * Caption above a linked value's variable name field.
+     * Button under a dependency that adds a variable filled from that request.
+     */
+    addVariable: string;
+    /**
+     * Accessible name of a variable's remove button.
+     */
+    removeVariable: string;
+    /**
+     * Caption above a value's variable name field.
      */
     name: string;
     /**
-     * Tooltip of a linked value's variable field: placeholder syntax, JSON typing, and `{{guid}}`.
+     * Tooltip of a value's variable field: placeholder syntax, JSON typing, and `{{guid}}`.
      */
     nameTooltip: string;
     /**
-     * Caption above a linked value's source request picker, and the accessible name of every request picker's search field.
-     */
-    source: string;
-    /**
-     * Caption above a linked value's selector field, such as `/body/id`.
+     * Caption above a value's selector field, such as `/body/id`.
      */
     pointer: string;
     /**
-     * Tooltip of a linked value's selector field, explaining `/request/body` selectors.
+     * Tooltip of a value's selector field, with example selectors.
      */
     pointerTooltip: string;
     /**
-     * Accessible name of a picker's list of requests.
+     * Accessible name of the picker's list of requests.
      */
     selectSource: string;
     /**
-     * Placeholder of a picker's search field.
+     * Placeholder of the picker's search field.
      */
     search: string;
     /**
-     * Shown in a picker when no request matches the search.
+     * Shown in the picker when no request matches the search.
      */
     noResults: string;
     /**
-     * Shown in place of the name of a linked request that is no longer in the collection.
+     * Shown in place of the name of a dependency that is no longer in the collection.
      */
     unavailable: string;
-    /**
-     * Button that adds a linked value.
-     */
-    add: string;
-    /**
-     * Accessible name of a linked value's remove button.
-     */
-    remove: string;
     /**
      * Button in the request bar that runs the prerequisites, then this request. Shown only when there are prerequisites.
      */
