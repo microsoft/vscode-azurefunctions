@@ -7,6 +7,7 @@ import * as assert from 'assert';
 import { createServer, type Server } from 'http';
 import { type AddressInfo } from 'net';
 import * as vscode from 'vscode';
+import * as z from 'zod/mini';
 import { InvocationCollection } from '../../src/azureInvoke/InvocationCollection';
 import { ChainInvocationRunner } from '../../src/azureInvoke/invocationRunner/ChainInvocationRunner';
 import { type HttpInvocation, type HttpRequest } from '../../src/azureInvoke/models/httpSchema';
@@ -245,6 +246,46 @@ export async function runEditorScript(editor: { readonly panel: vscode.WebviewPa
         subscription?.dispose();
     }
 }
+
+export function createMcpClient(mcp: { serverUri: vscode.Uri; headers: Record<string, string> }) {
+    let sessionId: string | undefined;
+    let requestId = 0;
+    return async (method: string, params: unknown, notification = false): Promise<unknown> => {
+        const response = await fetch(mcp.serverUri.toString(), {
+            method: 'POST',
+            headers: {
+                ...mcp.headers,
+                'Content-Type': 'application/json',
+                Accept: 'application/json, text/event-stream',
+                ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+            },
+            body: JSON.stringify({ jsonrpc: '2.0', ...(notification ? {} : { id: ++requestId }), method, params }),
+            signal: AbortSignal.timeout(5000),
+        });
+        sessionId = response.headers.get('mcp-session-id') ?? sessionId;
+        assert.strictEqual(response.status, notification ? 202 : 200, `Unexpected HTTP status during MCP ${method}.`);
+        if (notification) {
+            await response.body?.cancel();
+            return undefined;
+        }
+        const text = await response.text();
+        const data = response.headers.get('content-type')?.includes('text/event-stream') ?
+            text.split('\n').find(line => line.startsWith('data:'))?.slice(5) : text;
+        assert.ok(data, 'MCP did not return a JSON-RPC message.');
+        return JSON.parse(data);
+    };
+}
+
+export const runResultSchema = z.object({
+    isError: z.optional(z.boolean()),
+    structuredContent: z.object({
+        status: z.number(),
+        duration: z.number(),
+        reusedPrerequisiteIds: z.optional(z.array(z.string())),
+        headers: z.optional(z.array(z.object({ name: z.string(), value: z.string() }))),
+        body: z.optional(z.string()),
+    }),
+});
 
 export function findInvocationTab(name?: string): vscode.Tab | undefined {
     return vscode.window.tabGroups.all.flatMap(group => group.tabs).find(candidate =>
