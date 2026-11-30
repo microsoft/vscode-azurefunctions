@@ -15,6 +15,21 @@ import { InvocationItem } from '../../src/tree/azureInvoke/InvocationItem';
 import { InvocationEditorManager } from '../../src/webviews/azureInvoke/extension/InvocationEditorManager';
 import { getTestApi } from '../utils/testApiAccess';
 
+export const compactResponseJson = '{"items":[{"id":9007199254740993,"amount":1.2300e+4,"zero":-0}],"message":"<img src=x>","empty":[]}';
+export const formattedResponseJson = [
+    '{',
+    '  "items": [',
+    '    {',
+    '      "id": 9007199254740993,',
+    '      "amount": 1.2300e+4,',
+    '      "zero": -0',
+    '    }',
+    '  ],',
+    '  "message": "<img src=x>",',
+    '  "empty": []',
+    '}',
+].join('\n');
+
 /** A local HTTP server with fixed routes for exercising requests, chains, and failures. */
 export const testServer = {
     server: undefined as unknown as Server,
@@ -67,6 +82,11 @@ export function useInvokeTestServer(): void {
             if (request.url === '/error') {
                 response.writeHead(503, { 'content-type': 'application/json' });
                 response.end('{"error":"try again"}');
+                return;
+            }
+            if (request.url === '/format-json') {
+                response.writeHead(200, { 'content-type': 'application/json' });
+                response.end(compactResponseJson);
                 return;
             }
             const chunks: Buffer[] = [];
@@ -135,7 +155,7 @@ export async function createInvokeWithEditors() {
     const extensionContext = (await getTestApi()).extensionVariables.getContext();
     assert.ok(extensionContext);
     const invoke = createInvoke();
-    const editorManager = new InvocationEditorManager(extensionContext, invoke.collection);
+    const editorManager = new InvocationEditorManager(extensionContext, invoke.collection, invoke.chainRunner);
     return {
         ...invoke, editorManager,
         dispose(): void {

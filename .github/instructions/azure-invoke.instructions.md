@@ -17,18 +17,18 @@ Azure Invoke is a framework for testing REST APIs and Azure Functions triggers i
 
 - **Collection**: `src/azureInvoke/InvocationCollection.ts`. Saved definitions for this VS Code session: name, URL, method, headers, query, body, group, and dependency links. Validates every save as a whole (unique IDs, no cycles, no missing prerequisites) and always returns copies. Knows nothing about HTTP, tabs, or run results. Fires `onDidChange`.
 - **Chain runner**: `src/azureInvoke/invocationRunner/ChainInvocationRunner.ts`. Sends a saved invocation, optionally with its prerequisite chain, and records each invocation's latest run status. Owns prerequisite outputs (reused only while their definitions and inputs are unchanged), run reservations (so overlapping runs cannot repeat side effects), and statuses. Reads the collection; never edits it. Fires `onDidChangeStatus`. `RunState.ts`, in the same folder, holds that state for the open collection; clearing the runner swaps in a fresh instance, so a run that finishes late writes only to the discarded one. `InvocationRunStatus.ts` defines the status model, and `InvocationRunOptions.ts` defines the options for `sendRequest`.
-- **Invocation runner**: `src/azureInvoke/invocationRunner/InvocationRunner.ts`. One invocation's single in-flight request: send, cancel, and the latest started/result messages. The chain runner keeps one per invocation.
+- **Invocation runner**: `src/azureInvoke/invocationRunner/InvocationRunner.ts`. One invocation's single in-flight request: send, cancel, and the latest started/result messages. The chain runner keeps one per invocation and shares it with that invocation's editor, so a run shows live in an open tab and Cancel in the tab stops it.
 - **Shared models**: `src/azureInvoke/models/` holds the saved schema and other models shared with the webview bundle. `collectionSchema.ts` and `httpSchema.ts` export the current collection and HTTP invocation schemas, limits, and types, which they take from versioned files such as `httpSchemaV1.ts`. `httpRunModel.ts` defines HTTP run results and messages, which are never saved. See [Collection file versioning](#collection-file-versioning). `src/webviews/azureInvoke/shared/invocationEditorProtocol.ts` holds the editor's webview messages, configuration, and labels.
 - **Trigger execution**: `src/azureInvoke/triggers/http/` contains HTTP-specific execution code. `validateRequestTemplate.ts` checks templates before prerequisites run; `resolveRequestBindings.ts` fills in values at send time. They share placeholder, URL authority, and JSON body rules in `requestTemplateRules.ts`. Preflight and transport use `prepareHttpRequest.ts` to validate the request and assemble its URL and headers. `sendHttpRequest.ts` enforces loopback at send time and handles transport errors. Add sibling folders as new triggers ship.
-- **Editor manager**: `src/webviews/azureInvoke/extension/InvocationEditorManager.ts`. The open editor tabs, at most one per invocation. Wires each tab's Save to the collection.
-- **Editor**: `src/webviews/azureInvoke/extension/InvocationEditor.ts`. One webview tab. Handles `ready`, `saveRequest`, `renameRequest` messages. Receives save as a callback; does not import the collection or runners.
+- **Editor manager**: `src/webviews/azureInvoke/extension/InvocationEditorManager.ts`. The open editor tabs, at most one per invocation. Wires each tab's Save to the collection and Send to the chain runner.
+- **Editor**: `src/webviews/azureInvoke/extension/InvocationEditor.ts`. One webview tab. Handles `ready`, `sendRequest`, `abortRequest`, `saveRequest`, `renameRequest` messages. Receives save/send as callbacks; does not import the collection or runners.
 - **Tree**: `src/tree/azureInvoke/`. `AzureInvokeTreeDataProvider` only builds root items and refreshes on collection or status changes. `InvocationItem` and `InvocationGroupItem` render themselves.
 - **Commands**: `src/commands/azureInvoke/`. `(context, node?)` functions using `ext.invocationCollection`, `ext.chainInvocationRunner`, `ext.invocationEditorManager` (set in `src/extension.ts`). `openCollection.ts` and `saveCollection.ts` also own their file dialogs and confirmations.
 - **Collection helpers**: `httpInvocation.ts` validates and copies invocations and plans chains. `planInvocationChain` lists each prerequisite once, before the requests that need it, and always puts the target last; the chain runner relies on that order. `collectionFile.ts` reads and writes collection files using the schemas in `models/`.
 
 ## Flow
 
-Send: chain runner `sendRequest` -> collection for saved prerequisites -> bindings resolved from earlier outputs -> invocation runner sends -> status recorded -> tree refreshes.
+Send from a tab: editor -> chain runner `sendRequest` -> collection for saved prerequisites -> bindings resolved from earlier outputs -> invocation runner sends -> messages stream to the tab -> status recorded -> tree refreshes.
 
 Opening a collection file: confirm, close all editors, clear the chain runner, replace the collection. Run status must not carry over between collections.
 
@@ -63,7 +63,7 @@ Selectors can walk object properties and array indexes, such as `/body/items/0/i
 
 For example, if `get-account` returns `{"active":false}`, a dependent request can bind `{"name":"active","sourceId":"get-account","pointer":"/body/active"}`. Its body template `{"active":"{{active}}","label":"active={{active}}"}` resolves to `{"active":false,"label":"active=false"}`.
 
-By default, `sendRequest` reuses current successful prerequisite outputs. With `runDependencies: true`, it reruns the prerequisites. The chain runner owns freshness checks and blocks a dependent request if a prerequisite has no current successful result. The resolver returns a new request and never writes substituted values back into the saved template.
+**Send** reuses current successful prerequisite outputs. With `runDependencies: true`, `sendRequest` reruns the prerequisites. The chain runner owns freshness checks and blocks a dependent request if a prerequisite has no current successful result. The resolver returns a new request and never writes substituted values back into the saved template.
 
 ## Rules
 

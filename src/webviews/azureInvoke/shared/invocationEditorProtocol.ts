@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { type HttpRequestStateMessage } from '../../../azureInvoke/models/httpRunModel';
 import { type HttpRequest } from '../../../azureInvoke/models/httpSchema';
 
 /*
@@ -15,17 +16,23 @@ import { type HttpRequest } from '../../../azureInvoke/models/httpSchema';
  * Messages from the webview to the extension.
  */
 export type HttpRequestMessage =
-    // The webview is listening.
+    // The webview is listening. The extension replays any run in progress.
     | { command: 'ready' }
+    // Send the form's current request, which may have unsaved edits.
+    | { command: 'sendRequest'; request: HttpRequest }
     // Save the form's current request. The extension replies with `requestSaved` or `saveError`.
     | { command: 'saveRequest'; request: HttpRequest }
     // Ask the extension to prompt for a new name. It replies with `renamed`.
-    | { command: 'renameRequest' };
+    | { command: 'renameRequest' }
+    // Cancel the run in progress.
+    | { command: 'abortRequest' };
 
 /**
  * Messages from the extension to the webview.
  */
 export type HttpResponseMessage =
+    // Run progress for this invocation: started, response, or error. The run may have been started outside this tab.
+    | HttpRequestStateMessage
     // The last `saveRequest` was stored.
     | { command: 'requestSaved' }
     // The last `saveRequest` failed. `message` is shown above the form.
@@ -92,6 +99,15 @@ export interface HttpRequestViewLabels {
      * Accessible name of the URL field.
      */
     url: string;
+    send: string;
+    /**
+     * Send button text, and the response status text, while a run is in progress.
+     */
+    sending: string;
+    /**
+     * Button that cancels the run in progress. Shown only while running.
+     */
+    cancel: string;
     /**
      * Hint under the request bar about passing a function key.
      */
@@ -107,7 +123,7 @@ export interface HttpRequestViewLabels {
      */
     params: string;
     /**
-     * Headers tab title.
+     * Headers tab title, also used as the summary of the response headers section.
      */
     headers: string;
     /**
@@ -146,4 +162,18 @@ export interface HttpRequestViewLabels {
      * Shown under the body when the method is GET or HEAD, which can't send one.
      */
     getBodyHint: string;
+
+    // ---- Response ----
+    /**
+     * Heading of the response section.
+     */
+    response: string;
+    /**
+     * Shown in the response section before the first run.
+     */
+    responsePlaceholder: string;
+    /**
+     * Shown when a run used the saved invocation instead of the form, such as a run started by a tool.
+     */
+    savedInvocationHint: string;
 }

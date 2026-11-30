@@ -3,31 +3,38 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { callWithTelemetryAndErrorHandling, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { callWithTelemetryAndErrorHandling, isUserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import { WebviewController } from '@microsoft/vscode-azext-webview';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { validateInvocation } from '../../../azureInvoke/httpInvocation';
-import { getRequestErrorMessage } from '../../../azureInvoke/invocationRunner/InvocationRunner';
+import { type InvocationRunOptions } from '../../../azureInvoke/invocationRunner/InvocationRunOptions';
+import { getRequestErrorMessage, InvocationRunner } from '../../../azureInvoke/invocationRunner/InvocationRunner';
 import { isValidInvocationName } from '../../../azureInvoke/models/collectionSchema';
-import { type HttpInvocation } from '../../../azureInvoke/models/httpSchema';
+import { type HttpResponse } from '../../../azureInvoke/models/httpRunModel';
+import { isHttpRequest, type HttpInvocation, type HttpRequest } from '../../../azureInvoke/models/httpSchema';
 import { localize } from '../../../localize';
 import { type HttpRequestViewConfiguration, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
 import { getHttpRequestViewLabels } from './httpRequestLabels';
 
 /**
- * The invocation editor tab, a webview with the request form.
- * The tab receives save as a callback, so it never owns the collection.
+ * The invocation editor tab which includes a webview with the request form and the latest response.
+ * The tab receives save and send as callbacks, so it never owns the collection or the chain runner.
  */
 export class InvocationEditor extends WebviewController<HttpRequestViewConfiguration> {
+    /** Runner whose messages this tab shows. Shared with the chain runner when the tab is managed. */
+    private readonly runner: InvocationRunner;
     /** Current name, which can change through Rename before it's saved. */
     private name: string;
+    /** Set once the webview says it's listening. Messages sent before then would be lost. */
+    private webviewReady = false;
 
     public constructor(
         context: vscode.ExtensionContext,
         private readonly invocation: HttpInvocation,
         saved: boolean,
         private readonly saveInvocation: (invocation: HttpInvocation) => void,
+        private readonly execution: HttpRequestExecution = {},
     ) {
         super(context, invocation.name, 'azureInvokeHttpRequest', {
             name: invocation.name,
@@ -40,8 +47,39 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
             styleFileName: 'views.css',
         });
         this.name = invocation.name;
+        this.runner = execution.runner ?? new InvocationRunner();
+
+        // Closing the tab cancels its run. A shared runner is left for the chain runner to dispose.
+        this.registerDisposable(this.onDisposed(() => {
+            this.runner.cancel();
+            if (!execution.runner) {
+                this.runner.dispose();
+            }
+        }));
+
+        // Forward run updates once the webview is listening. Earlier ones are replayed in `onReady`.
+        this.registerDisposable(this.runner.onDidChange(message => {
+            if (this.webviewReady) {
+                void this.postMessageQuietly('azureFunctions.azureInvoke.updateResponse', message);
+            }
+        }));
 
         this.registerDisposable(this.panel.webview.onDidReceiveMessage((message: unknown) => void this.handleMessage(message)));
+    }
+
+    /**
+     * Sends `request` through the chain runner when the tab is managed, or through the tab's own runner otherwise.
+     * Throws if the tab is closed or `request` isn't a valid HTTP request.
+     */
+    public async sendRequest(context: IActionContext, request: unknown, options: InvocationRunOptions = {}): Promise<HttpResponse> {
+        if (this.isDisposed) {
+            throw new Error(localize('azureInvoke.editorClosed', 'The invocation editor is closed. Reopen the invocation and try again.'));
+        }
+        if (!isHttpRequest(request)) {
+            throw new Error(localize('azureInvoke.invalidMessage', 'Invalid Azure Invoke request.'));
+        }
+
+        return this.execution.execute ? await this.execution.execute(context, request, options) : await this.runner.sendRequest(context, request, options);
     }
 
     /**
@@ -65,16 +103,53 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
 
             switch (command) {
                 case 'ready':
-                    context.telemetry.suppressAll = true;
-                    return;
+                    return await this.onReady(context);
+                case 'abortRequest':
+                    return this.runner.cancel();
+                case 'sendRequest':
+                    return await this.onSendRequest(context, message);
                 case 'saveRequest':
                     return await this.onSaveRequest(message);
                 case 'renameRequest':
                     return await this.rename(context);
-                default:
-                    throw new Error(localize('azureInvoke.invalidMessage', 'Invalid Azure Invoke request.'));
+                default: {
+                    const error = new Error(localize('azureInvoke.invalidMessage', 'Invalid Azure Invoke request.'));
+                    await this.postMessage({ command: 'requestError', message: error.message });
+                    throw error;
+                }
             }
         });
+    }
+
+    /**
+     * The webview is listening: replay the latest run.
+     */
+    private async onReady(context: IActionContext): Promise<void> {
+        context.telemetry.suppressAll = true;
+        this.webviewReady = true;
+
+        // A tool may have started or finished a run before the tab was ready to receive updates.
+        await Promise.all(this.runner.messages.map(message => this.postMessage(message)));
+    }
+
+    /**
+     * Sends the form's request. Reports errors the runner didn't already report.
+     */
+    private async onSendRequest(context: IActionContext, message: unknown): Promise<void> {
+        const request = message && typeof message === 'object' && 'request' in message ? message.request : undefined;
+
+        // Remember the runner's last message, to tell later whether this attempt ever reached the runner.
+        const previous = this.runner.messages.at(-1);
+        try {
+            await this.sendRequest(context, request);
+        } catch (error) {
+            // The runner already reported failures that happened after the request started.
+            // If nothing new was published, the send failed before that, so report it here.
+            if (!this.runner.running && this.runner.messages.at(-1) === previous) {
+                await this.postMessage({ command: 'requestError', message: getRequestErrorMessage(error), cancelled: isUserCancelledError(error) });
+            }
+            throw error;
+        }
     }
 
     /**
@@ -115,6 +190,17 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
     }
 
     /**
+     * Posts a message with telemetry and error display turned off, for routine updates the user didn't ask for.
+     */
+    private async postMessageQuietly(callbackId: string, message: HttpResponseMessage): Promise<void> {
+        await callWithTelemetryAndErrorHandling(callbackId, async context => {
+            context.telemetry.suppressAll = true;
+            context.errorHandling.suppressDisplay = true;
+            await this.postMessage(message);
+        });
+    }
+
+    /**
      * Posts a message to the webview, unless the tab is already closed.
      */
     private async postMessage(message: HttpResponseMessage): Promise<void> {
@@ -136,4 +222,18 @@ function getCallbackId(command: unknown): string {
         default:
             return 'azureFunctions.azureInvoke.request';
     }
+}
+
+/**
+ * How an editor tab sends. A managed tab gets both from the editor manager.
+ */
+interface HttpRequestExecution {
+    /**
+     * Runner shared with the chain runner, so runs started elsewhere show in this tab. If omitted, the tab owns its runner.
+     */
+    runner?: InvocationRunner;
+    /**
+     * Sends the form's request through the chain runner. If omitted, the tab's own runner sends it.
+     */
+    execute?: (context: IActionContext, request: HttpRequest, options: InvocationRunOptions) => Promise<HttpResponse>;
 }
