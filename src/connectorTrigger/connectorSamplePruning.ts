@@ -138,7 +138,7 @@ function removePowerShellListItems(content: string, names: ReadonlySet<string>):
 function removeShellListItems(content: string, names: ReadonlySet<string>): string {
     return content.replace(/^([ \t]*)(\w+)(\+?=)\(([^\r\n]*)\)([ \t]*)$/gm, (line, indent: string, variable: string, operator: string, inner: string, trailing: string) => {
         const rebuild = (items: string[]) => `${indent}${variable}${operator}(${items.join(' ')})${trailing}`;
-        if (/^[ \t]*(?:[A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)?[ \t]*$/.test(inner)) {
+        if (/^[ \t]*(?:[A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*[ \t]*)?$/.test(inner)) {
             const items = inner.split(/[ \t]+/).filter(Boolean);
             const remaining = items.filter(item => !names.has(item));
             return remaining.length === items.length ? line : rebuild(remaining);

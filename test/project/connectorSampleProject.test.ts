@@ -717,10 +717,14 @@ optionalFunctions=(OnNewEmail)
         // A hook list that would become empty keeps every function it lists.
         assert.deepStrictEqual([...await getPrunableConnectorSampleHookNames(root, ['OnNewEmail'])], []);
         // A long unmatched array entry must not cause exponential regex backtracking.
-        const unmatched = `values=(${'a'.repeat(40)}!)\n`;
-        await AzExtFsExtra.writeFile(path.join(scriptsPath, 'postdeploy.sh'), unmatched);
-        await pruneConnectorSampleHookEntries(root, new Set(['OnFlaggedEmail']));
-        assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'postdeploy.sh')), unmatched);
+        for (const inner of [`${'a'.repeat(40)}!`, `${' '.repeat(100000)}!`]) {
+            const unmatched = `values=(${inner})\n`;
+            await AzExtFsExtra.writeFile(path.join(scriptsPath, 'postdeploy.sh'), unmatched);
+            const start = Date.now();
+            await pruneConnectorSampleHookEntries(root, new Set(['OnFlaggedEmail']));
+            assert.ok(Date.now() - start < 2000);
+            assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'postdeploy.sh')), unmatched);
+        }
     });
 
     test('detects TypeScript Poll bindings that use the DeliveryMode enum', () => {
