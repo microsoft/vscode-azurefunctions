@@ -1,5 +1,10 @@
 # Change Log
 
+## Unreleased
+
+### Fixed
+* Read Connector Namespace trigger configurations concurrently before the deployment region prompt, preserving namespace-order selection; candidate for the reported delay ([5415](https://github.com/microsoft/vscode-azurefunctions/issues/5415)), with real-workflow timing impact unverified.
+
 ## 1.23.0 - 2026-11-17
 
 ### Overview
