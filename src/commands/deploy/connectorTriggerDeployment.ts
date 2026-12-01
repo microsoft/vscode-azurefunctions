@@ -703,11 +703,13 @@ async function findTriggerConfig(
     target: ConnectorTriggerDeploymentTarget,
     onLookupFailed?: () => void,
 ): Promise<{ namespace: ConnectorTriggerNamespace; connection: Pick<ConnectorTriggerConnection, 'name'> } | undefined> {
-    for (const namespace of namespaces) {
-        let triggerConfig: ConnectorTriggerConfig | undefined;
-        try {
-            triggerConfig = await gateway.getTriggerConfig(context, scope, namespace, target.triggerConfigName);
-        } catch (error) {
+    // Read every namespace concurrently, but evaluate results in namespace order so the first match and failure handling are unchanged
+    const lookups: Promise<{ triggerConfig?: ConnectorTriggerConfig; error?: unknown; failed?: true }>[] = namespaces.map(namespace =>
+        gateway.getTriggerConfig(context, scope, namespace, target.triggerConfigName)
+            .then(triggerConfig => ({ triggerConfig }), (error: unknown) => ({ error, failed: true as const })));
+    for (const [index, namespace] of namespaces.entries()) {
+        const { triggerConfig, error, failed } = await lookups[index];
+        if (failed) {
             if (error instanceof UserCancelledError) {
                 throw error;
             }

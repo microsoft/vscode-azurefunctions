@@ -549,6 +549,27 @@ suite('Connector Trigger deployment', () => {
             });
         });
 
+        test('reads namespace trigger configs concurrently but keeps the first match in namespace order', async () => {
+            const namespaces: FixtureNamespace[] = [
+                { name: 'slow-ns', resourceGroupName: 'first-rg', subscriptionId: 'fixture-subscription', triggers: { ['fixture-trigger']: pollingEndpoint } },
+                ...Array.from({ length: 4 }, (_, i) => ({ name: `ns-${i}`, resourceGroupName: 'later-rg', subscriptionId: 'fixture-subscription', triggers: { ['fixture-trigger']: pollingEndpoint } })),
+            ];
+            const gateway = createNamespaceGateway(namespaces);
+            const getTriggerConfig = gateway.getTriggerConfig.bind(gateway);
+            let inFlight = 0;
+            let maxInFlight = 0;
+            gateway.getTriggerConfig = async (...args: Parameters<typeof getTriggerConfig>) => {
+                inFlight += 1;
+                maxInFlight = Math.max(maxInFlight, inFlight);
+                await new Promise(resolve => setTimeout(resolve, (args[2] as { name: string }).name === 'slow-ns' ? 50 : 5));
+                inFlight -= 1;
+                return await getTriggerConfig(...args);
+            };
+
+            assert.deepStrictEqual(await resolve(gateway, [binding]), { name: 'first-rg', outcome: 'matched' });
+            assert.strictEqual(maxInFlight, namespaces.length);
+        });
+
         test('falls back without creating anything when the namespace resource group cannot be read, but not when cancelled', async () => {
             const gateway = createNamespaceGateway([
                 { name: 'fixture-ns', resourceGroupName: 'connector-rg', subscriptionId: 'fixture-subscription', triggers: { ['fixture-trigger']: pollingEndpoint } },
