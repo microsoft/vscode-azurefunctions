@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Fixed
-* Preserve strongly typed payloads from matching .NET Connector Trigger samples when scaffolding projects ([5413](https://github.com/microsoft/vscode-azurefunctions/issues/5413)).
+* [[5432](https://github.com/microsoft/vscode-azurefunctions/pull/5432)] Preserve strongly typed payloads from matching .NET Connector Trigger samples when scaffolding projects ([5413](https://github.com/microsoft/vscode-azurefunctions/issues/5413)).
 
 ## 1.23.0 - 2026-11-17
 
