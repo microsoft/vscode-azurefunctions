@@ -63,7 +63,9 @@ function parseOperationParameters(
 
         const schema = resolveSchema(swagger, asRecord(parameter.schema));
         if (location === 'body' && schema) {
-            if (asRecord(schema.properties)) {
+            const properties = asRecord(schema.properties);
+            // A body defined only by x-ms-dynamic-schema stays one input; its fields are resolved from the connector later.
+            if (properties && (Object.keys(properties).length || !hasDynamicSchema(parameter) && !hasDynamicSchema(schema))) {
                 inputs.push(...flattenSchema(
                     schema,
                     swagger,
@@ -91,6 +93,19 @@ function parseOperationParameters(
     }
 
     return inputs;
+}
+
+/**
+ * Flattens a schema returned by an x-ms-dynamic-schema operation. Input names are prefixed with the owning body input.
+ */
+export function parseConnectorSchemaInputs(
+    schemaValue: unknown,
+    swaggerValue: unknown,
+    prefix: string,
+): ConnectorTriggerInputDefinition[] | undefined {
+    const swagger = asRecord(swaggerValue) ?? {};
+    const schema = resolveSchema(swagger, asRecord(schemaValue));
+    return schema && asRecord(schema.properties) ? flattenSchema(schema, swagger, prefix) : undefined;
 }
 
 function flattenSchema(
@@ -261,6 +276,10 @@ export function isConnectorBuiltInTextSuggestion(value: unknown): boolean {
         !parameter?.['x-ms-dynamic-tree'] &&
         !parameter?.['x-ms-dynamic-schema'] &&
         !parameter?.['x-ms-dynamic-properties'];
+}
+
+function hasDynamicSchema(value: JsonRecord | undefined): boolean {
+    return !!value?.['x-ms-dynamic-schema'];
 }
 
 function hasDynamicMetadata(value: JsonRecord | undefined): boolean {

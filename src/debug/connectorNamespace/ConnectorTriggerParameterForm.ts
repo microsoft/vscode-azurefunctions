@@ -21,6 +21,8 @@ import {
 
 interface ParameterField {
     input: ConnectorTriggerInputDefinition;
+    /** Name of the dynamic-schema field whose resolved schema defined this field. */
+    owner?: string;
     text: string;
     selected: string[];
     options: Map<string, ConnectorTriggerInputOption>;
@@ -45,19 +47,21 @@ export class ConnectorTriggerParameterForm {
         private readonly onChange: (state: ConnectorParameterFormState) => void,
     ) {
         const inputs = orderConnectorInputs(request.operation.inputs);
-        this.fields = inputs.map(input => ({
+        this.fields = inputs.map(input => this.createField(input));
+    }
+
+    private createField(input: ConnectorTriggerInputDefinition, owner?: string): ParameterField {
+        const field: ParameterField = {
             input,
+            owner,
             text: '',
             selected: [],
             options: new Map(),
             levels: [],
             status: input.dynamic ? 'idle' : 'ready',
             generation: 0,
-        }));
-        for (const field of this.fields) {
-            if (field.input.dynamic) {
-                continue;
-            }
+        };
+        if (!field.input.dynamic) {
             const options = field.input.options ?? (field.input.type === 'boolean' ? [
                 { label: localize('booleanTrue', 'True'), value: true },
                 { label: localize('booleanFalse', 'False'), value: false },
@@ -82,6 +86,7 @@ export class ConnectorTriggerParameterForm {
                 this.setText(field, field.text);
             }
         }
+        return field;
     }
 
     public get state(): ConnectorParameterFormState {
@@ -94,7 +99,9 @@ export class ConnectorTriggerParameterForm {
                 }
             }
         }
-        const fields = this.fields.map((field): ConnectorParameterField => {
+        // A loaded dynamic schema is represented by its resolved fields.
+        const visibleFields = this.fields.filter(field => !isSchemaField(field) || field.status !== 'ready' || !!field.error);
+        const fields = visibleFields.map((field): ConnectorParameterField => {
             const level = field.levels[field.levels.length - 1];
             return {
                 name: field.input.name,
@@ -124,11 +131,39 @@ export class ConnectorTriggerParameterForm {
             revision: this.revision,
             fields,
             canSubmit: fields.every(field =>
-                !field.required && field.dynamic && !this.values.has(field.name) ||
+                !field.required && field.dynamic && !this.values.has(field.name) && !this.isSchemaFieldName(field.name) ||
                 !field.error && field.status === 'ready' &&
-                (!field.required || this.values.has(field.name))),
+                (!field.required || this.values.has(field.name))) &&
+                this.fields.filter(isSchemaField).every(field =>
+                    field.status === 'ready' && !field.error ||
+                    !required.has(field.input.name) && this.missingDependencies(field).length > 0),
             error: this.error,
         };
+    }
+
+    private isSchemaFieldName(name: string): boolean {
+        return this.fields.some(field => field.input.name === name && isSchemaField(field));
+    }
+
+    private collectValues(): Record<string, ConnectorTriggerParameterValue> {
+        const result: Record<string, ConnectorTriggerParameterValue> = {};
+        for (const [name, value] of this.values) {
+            const field = this.fields.find(candidate => candidate.input.name === name);
+            if (!field?.owner) {
+                result[name] = value;
+                continue;
+            }
+            const owner = result[field.owner];
+            let target: Record<string, ConnectorTriggerParameterValue> = isValueRecord(owner) ? owner : {};
+            result[field.owner] = target;
+            const path = name.substring(field.owner.length + 1).split('.');
+            for (const segment of path.slice(0, -1)) {
+                const next = target[segment];
+                target = target[segment] = isValueRecord(next) ? next : {};
+            }
+            target[path[path.length - 1]] = value;
+        }
+        return result;
     }
 
     public dispose(): void {
@@ -166,7 +201,7 @@ export class ConnectorTriggerParameterForm {
         this.error = undefined;
         if (message.command === 'submit') {
             if (this.state.canSubmit) {
-                return Object.fromEntries(this.values);
+                return this.collectValues();
             }
             this.error = localize('reviewConnectorParameters', 'Complete the required parameters and resolve errors for selected parameters before applying.');
             this.notify();
@@ -278,6 +313,13 @@ export class ConnectorTriggerParameterForm {
             if (this.disposed || generation !== field.generation) {
                 return;
             }
+            if (isSchemaField(field)) {
+                this.addSchemaFields(field, resolution.inputs);
+                field.status = 'ready';
+                this.notify();
+                await this.loadReadyFields();
+                return;
+            }
             if (!resolution.options) {
                 throw new Error('The connector did not return parameter options.');
             }
@@ -298,6 +340,18 @@ export class ConnectorTriggerParameterForm {
             this.context.telemetry.properties.connectorF5ParameterLoadResult = 'failed';
         }
         this.notify();
+    }
+
+    private addSchemaFields(field: ParameterField, inputs: readonly ConnectorTriggerInputDefinition[] | undefined): void {
+        if (!inputs) {
+            throw new Error('The connector did not return a parameter schema.');
+        }
+        const known = this.fields.map(candidate => candidate.input.name);
+        if (inputs.some(input => known.includes(input.name) || !input.name.startsWith(`${field.input.name}.`))) {
+            throw new Error('The connector returned conflicting parameter names.');
+        }
+        const children = orderConnectorInputs(inputs, known).map(input => this.createField(input, field.input.name));
+        this.fields.splice(this.fields.indexOf(field) + 1, 0, ...children);
     }
 
     private addOptions(field: ParameterField, options: readonly ConnectorTriggerInputOption[]): string[] {
@@ -331,6 +385,13 @@ export class ConnectorTriggerParameterForm {
         field.error = undefined;
         field.status = field.input.dynamic ? 'idle' : 'ready';
         this.values.delete(field.input.name);
+        if (isSchemaField(field)) {
+            for (const child of this.fields.filter(candidate => candidate.owner === field.input.name)) {
+                child.generation += 1;
+                this.values.delete(child.input.name);
+                this.fields.splice(this.fields.indexOf(child), 1);
+            }
+        }
     }
 
     private invalidateDependents(name: string): void {
@@ -347,9 +408,13 @@ export class ConnectorTriggerParameterForm {
     }
 }
 
-export function orderConnectorInputs(inputs: readonly ConnectorTriggerInputDefinition[]): ConnectorTriggerInputDefinition[] {
+export function orderConnectorInputs(
+    inputs: readonly ConnectorTriggerInputDefinition[],
+    resolvedNames: readonly string[] = [],
+): ConnectorTriggerInputDefinition[] {
     const visible = inputs.filter(input => input.visibility !== 'hidden');
-    const dependencies = new Set(visible.flatMap(input => input.dynamic?.dependsOn ?? []));
+    const dependencies = new Set(visible.flatMap(input => input.dynamic?.dependsOn ?? [])
+        .filter(name => !resolvedNames.includes(name)));
     const pending = [...visible];
     pending.sort((left, right) => inputPriority(left) - inputPriority(right));
     const names = new Set(pending.map(input => input.name));
@@ -404,6 +469,14 @@ function invalidSelection(): string {
 
 function inputPriority(input: ConnectorTriggerInputDefinition): number {
     return input.required ? 0 : input.visibility === 'important' ? 1 : input.dynamic ? 2 : 3;
+}
+
+function isSchemaField(field: ParameterField): boolean {
+    return field.input.dynamic?.kind === 'schema';
+}
+
+function isValueRecord(value: ConnectorTriggerParameterValue | undefined): value is Record<string, ConnectorTriggerParameterValue> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function maskValue(context: IActionContext, value: ConnectorTriggerParameterValue): void {
