@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Fixed
-* Keep completed Function App creation activities from displaying a stale deployment spinner when creating an app during deployment ([5416](https://github.com/microsoft/vscode-azurefunctions/issues/5416)).
+* [[5433](https://github.com/microsoft/vscode-azurefunctions/pull/5433)] Keep completed Function App creation activities from displaying a stale deployment spinner when creating an app during deployment ([5416](https://github.com/microsoft/vscode-azurefunctions/issues/5416)).
 
 ## 1.23.0 - 2026-11-17
 
