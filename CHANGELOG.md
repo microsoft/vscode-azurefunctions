@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Fixed
-* Prune unselected connector webhook functions referenced by supported deployment-hook statements and inline lists ([5411](https://github.com/microsoft/vscode-azurefunctions/issues/5411)); other sample shapes remain conservatively preserved.
+* [[5430](https://github.com/microsoft/vscode-azurefunctions/pull/5430)] Prune unselected connector webhook functions referenced by supported deployment-hook statements and inline lists ([5411](https://github.com/microsoft/vscode-azurefunctions/issues/5411)); other sample shapes remain conservatively preserved.
 
 ## 1.23.0 - 2026-11-17
 
