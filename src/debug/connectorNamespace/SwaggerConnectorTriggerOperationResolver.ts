@@ -6,7 +6,7 @@
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { findSwaggerOperation, getSwaggerOperationParameters, resolveSwaggerSchema, unwrapConnectorSwagger, type SwaggerOperation, type SwaggerOperationMethod } from '../../connectorTrigger/connectorTriggerSwagger';
 import { asRecord, isRecord, readString } from '../../connectorTrigger/connectorTriggerUtils';
-import { isConnectorBuiltInTextSuggestion, parseConnectorSwaggerInputs } from './connectorTriggerInputs';
+import { isConnectorBuiltInTextSuggestion, parseConnectorSchemaInputs, parseConnectorSwaggerInputs } from './connectorTriggerInputs';
 import { localize } from '../../localize';
 import { ConnectorTriggerF5SetupError } from './connectorTriggerF5Setup';
 import {
@@ -24,6 +24,7 @@ import {
 } from './connectorTriggerF5Contracts';
 
 type JsonRecord = Record<string, unknown>;
+type ParsedConnectorInput = NonNullable<ReturnType<typeof parseConnectorSwaggerInputs>>[number];
 
 interface DynamicInvocationSpec {
     method: ConnectorTriggerDynamicInvokeRequest['request']['method'];
@@ -48,6 +49,10 @@ type DynamicInputMetadata =
     }
     | {
         kind: 'values';
+        invocation: DynamicInvocationSpec;
+    }
+    | {
+        kind: 'schema';
         invocation: DynamicInvocationSpec;
     };
 
@@ -82,62 +87,16 @@ export class SwaggerConnectorTriggerOperationResolver implements ConnectorTrigge
                 throw invalidEventDefinition();
             }
             inputNames.add(input.name);
-            const rawParameter = getInputMetadata(rawParameters, input.name, swagger);
-            const dynamicMetadata = rawParameter ? getDynamicInputMetadata(rawParameter, swagger) : undefined;
-            if (input.dynamic && !dynamicMetadata && !isConnectorBuiltInTextSuggestion(rawParameter)) {
-                throw unsupportedDynamicMetadata();
-            }
-            return {
-                name: input.name,
-                label: input.label,
-                description: input.description,
-                type: input.type,
-                required: input.required,
-                visibility: normalizeVisibility(input.visibility),
-                sensitive: input.sensitive,
-                defaultValue: input.defaultValue,
-                options: input.options?.map(option => ({
-                    label: option.label,
-                    value: parseOptionValue(option.value, input.type),
-                })),
-                dynamic: dynamicMetadata ? {
-                    kind: dynamicMetadata.kind,
-                    metadata: dynamicMetadata,
-                } : undefined,
-                metadata: rawParameter,
-            } satisfies ConnectorTriggerInputDefinition;
+            return toInputDefinition(input, getInputMetadata(rawParameters, input.name, swagger), swagger);
         });
         for (const input of inputs) {
-            const dynamic = input.dynamic;
-            if (!dynamic) {
-                continue;
-            }
-            const metadata = asDynamicInputMetadata(dynamic.metadata);
-            if (!metadata) {
-                throw unsupportedDynamicMetadata();
-            }
-            const invocations = metadata.kind === 'tree' ?
-                [metadata.open, ...(metadata.browse ? [metadata.browse] : [])] :
-                [metadata.invocation];
-            for (const invocation of invocations) {
-                const parameterMap = invocation.parameterMap;
-                for (const [name, reference] of Object.entries(parameterMap ?? {})) {
-                    const matches = inputs.filter(candidate =>
-                        candidate.name === reference ||
-                        candidate.name === reference.replace(/\//g, '.') ||
-                        rawParameters.some(parameter =>
-                            parameter.in === 'body' &&
-                            reference.startsWith(`${readString(parameter.name)}/`) &&
-                            candidate.name === reference.substring(String(parameter.name).length + 1).replace(/\//g, '.')));
-                    if (matches.length !== 1) {
-                        throw unsupportedDynamicMetadata();
-                    }
-                    if (parameterMap) {
-                        parameterMap[name] = matches[0].name;
-                    }
-                }
-            }
-            dynamic.dependsOn = getDynamicDependencies(metadata);
+            resolveDynamicReferences(input, reference => inputs.filter(candidate =>
+                candidate.name === reference ||
+                candidate.name === reference.replace(/\//g, '.') ||
+                rawParameters.some(parameter =>
+                    parameter.in === 'body' &&
+                    reference.startsWith(`${readString(parameter.name)}/`) &&
+                    candidate.name === reference.substring(String(parameter.name).length + 1).replace(/\//g, '.'))));
         }
 
         return {
@@ -153,6 +112,16 @@ export class SwaggerConnectorTriggerOperationResolver implements ConnectorTrigge
         request: Parameters<ConnectorTriggerOperationResolver['resolveDynamicInput']>[1],
     ): Promise<ConnectorTriggerDynamicResolution> {
         const metadata = asDynamicInputMetadata(request.input.dynamic?.metadata);
+        if (metadata?.kind === 'schema') {
+            const response = await this.gateway.dynamicInvoke(
+                context,
+                request.target,
+                request.namespace,
+                request.connection,
+                buildConnectorDynamicInvokeRequest(metadata.invocation, request.values),
+            );
+            return { inputs: createSchemaInputs(response, metadata.invocation, request.input, request.operation) };
+        }
         const invocation = metadata?.kind === 'tree' ?
             request.parent ? metadata.browse : metadata.open :
             metadata?.invocation;
@@ -274,9 +243,118 @@ function resolveSchema(schema: JsonRecord | undefined, swagger: JsonRecord): Jso
     return resolved?.schema;
 }
 
+function toInputDefinition(
+    input: ParsedConnectorInput,
+    rawParameter: JsonRecord | undefined,
+    swagger: JsonRecord,
+): ConnectorTriggerInputDefinition {
+    const dynamicMetadata = rawParameter ? getDynamicInputMetadata(rawParameter, swagger) : undefined;
+    if (input.dynamic && !dynamicMetadata && !isConnectorBuiltInTextSuggestion(rawParameter)) {
+        throw unsupportedDynamicMetadata();
+    }
+    return {
+        name: input.name,
+        label: input.label,
+        description: input.description,
+        type: input.type,
+        required: input.required,
+        visibility: normalizeVisibility(input.visibility),
+        sensitive: input.sensitive,
+        defaultValue: input.defaultValue,
+        options: input.options?.map(option => ({
+            label: option.label,
+            value: parseOptionValue(option.value, input.type),
+        })),
+        dynamic: dynamicMetadata ? {
+            kind: dynamicMetadata.kind,
+            metadata: dynamicMetadata,
+        } : undefined,
+        metadata: rawParameter,
+    };
+}
+
+function resolveDynamicReferences(
+    input: ConnectorTriggerInputDefinition,
+    findInputs: (reference: string) => ConnectorTriggerInputDefinition[],
+): void {
+    const dynamic = input.dynamic;
+    if (!dynamic) {
+        return;
+    }
+    const metadata = asDynamicInputMetadata(dynamic.metadata);
+    if (!metadata) {
+        throw unsupportedDynamicMetadata();
+    }
+    const invocations = metadata.kind === 'tree' ?
+        [metadata.open, ...(metadata.browse ? [metadata.browse] : [])] :
+        [metadata.invocation];
+    for (const invocation of invocations) {
+        const parameterMap = invocation.parameterMap;
+        for (const [name, reference] of Object.entries(parameterMap ?? {})) {
+            const matches = findInputs(reference);
+            if (matches.length !== 1) {
+                throw unsupportedDynamicMetadata();
+            }
+            if (parameterMap) {
+                parameterMap[name] = matches[0].name;
+            }
+        }
+    }
+    dynamic.dependsOn = getDynamicDependencies(metadata);
+}
+
+function createSchemaInputs(
+    response: unknown,
+    spec: DynamicInvocationSpec,
+    owner: ConnectorTriggerInputDefinition,
+    operation: ConnectorTriggerOperationDefinition,
+): ConnectorTriggerInputDefinition[] {
+    const root = unwrapDynamicInvokeResponse(response);
+    const schema = asRecord(spec.valuePath ? getByPath(root, spec.valuePath) : root);
+    const swagger = asRecord(asRecord(operation.metadata)?.swagger) ?? {};
+    const prefix = `${owner.name}.`;
+    const parsed = parseConnectorSchemaInputs(schema, swagger, owner.name);
+    if (!schema || !parsed) {
+        throw invalidDynamicResponse();
+    }
+    const inputs = parsed.map(input => {
+        const definition = toInputDefinition(input, getSchemaProperty(schema, input.name.substring(prefix.length), swagger), swagger);
+        if (definition.dynamic?.kind === 'schema') {
+            throw unsupportedDynamicMetadata();
+        }
+        return definition;
+    });
+    const candidates = [...inputs, ...operation.inputs.filter(input => input.name !== owner.name)];
+    for (const input of inputs) {
+        resolveDynamicReferences(input, reference => {
+            const normalized = reference.replace(/\//g, '.');
+            const names = [
+                normalized,
+                `${prefix}${normalized}`,
+                ...normalized.startsWith('body.') ? [`${prefix}${normalized.substring('body.'.length)}`] : [],
+            ];
+            return candidates.filter(candidate => names.includes(candidate.name));
+        });
+    }
+    return inputs;
+}
+
+function getSchemaProperty(schema: JsonRecord, path: string, swagger: JsonRecord): JsonRecord | undefined {
+    let current: JsonRecord | undefined = schema;
+    for (const segment of path.split('.')) {
+        current = resolveSchema(asRecord(asRecord(resolveSchema(current, swagger)?.properties)?.[segment]), swagger);
+    }
+    return current;
+}
+
 function getDynamicInputMetadata(parameter: JsonRecord, swagger: JsonRecord): DynamicInputMetadata | undefined {
     if (isConnectorBuiltInTextSuggestion(parameter)) {
         return undefined;
+    }
+    const schemaDescriptor = asRecord(parameter['x-ms-dynamic-schema']);
+    if (schemaDescriptor) {
+        const invocation = createInvocationSpec(schemaDescriptor, schemaDescriptor, swagger);
+        return invocation ? { kind: 'schema', invocation } : undefined;
     }
     const tree = asRecord(parameter['x-ms-dynamic-tree']);
     if (tree) {
@@ -487,6 +565,9 @@ function asDynamicInputMetadata(value: unknown): DynamicInputMetadata | undefine
         return value as DynamicInputMetadata;
     }
     if (record?.kind === 'values' && asRecord(record.invocation)) {
+        return value as DynamicInputMetadata;
+    }
+    if (record?.kind === 'schema' && asRecord(record.invocation)) {
         return value as DynamicInputMetadata;
     }
     return undefined;

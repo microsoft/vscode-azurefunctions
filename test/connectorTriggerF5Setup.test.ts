@@ -1564,6 +1564,89 @@ suite('Connector Trigger F5 setup', () => {
         ]);
     });
 
+    test('prompts for fields from a connector dynamic body schema and submits them as one body (#5412)', async () => {
+        const requests: ConnectorTriggerDynamicInvokeRequest[] = [];
+        const resolver = createSwaggerResolver(createTeamsKeywordSwagger(), request => {
+            requests.push(request);
+            switch (request.request.path) {
+                case '/flowbot/webhookTrigger/inputSchema/threadType/channel':
+                    return {
+                        statusCode: 200,
+                        body: {
+                            schema: {
+                                type: 'object',
+                                required: ['groupId', 'channelId'],
+                                properties: {
+                                    groupId: {
+                                        type: 'string', 'x-ms-summary': 'Team',
+                                        'x-ms-dynamic-values': { operationId: 'GetAllTeams', 'value-collection': 'value', 'value-path': 'id', 'value-title': 'displayName' },
+                                    },
+                                    channelId: {
+                                        type: 'string', 'x-ms-summary': 'Channel',
+                                        'x-ms-dynamic-values': {
+                                            operationId: 'GetChannelsForGroup', parameters: { groupId: { parameter: 'groupId' } },
+                                            'value-collection': 'value', 'value-path': 'id', 'value-title': 'displayName',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    };
+                case '/beta/me/joinedTeams':
+                    return { statusCode: 200, body: { value: [{ id: 'team-1', displayName: 'Fixture team' }] } };
+                case '/beta/groups/team-1/channels':
+                    return { statusCode: 200, body: { value: [{ id: 'channel-1', displayName: 'General' }] } };
+                default:
+                    throw new Error('Unexpected dynamic request.');
+            }
+        });
+        const context = await createContext(new ScriptedUi([], [], []));
+        const request = { target, namespace: createNamespace('gateway'), connection: createConnection('connection', 'Connected') };
+        const operation = await resolver.resolveOperation(context, request);
+        assert.strictEqual(operation.inputs.find(input => input.name === 'requestBody')?.dynamic?.kind, 'schema');
+
+        const form = new ConnectorTriggerParameterForm(context, { ...request, operation }, resolver, () => undefined);
+        try {
+            await form.handleMessage({ command: 'initialize' });
+            assert.deepStrictEqual(form.state.fields.map(field => [field.name, field.status]), [
+                ['threadType', 'ready'], ['$search', 'ready'], ['requestBody', 'idle'],
+            ]);
+            assert.strictEqual(form.state.canSubmit, false);
+
+            const threadType = nonNullValue(form.state.fields.find(field => field.name === 'threadType'));
+            await form.handleMessage({ command: 'select', name: 'threadType', optionIds: [nonNullValue(threadType.options.find(option => option.label === 'channel')).id], revision: 1 });
+            await form.handleMessage({ command: 'edit', name: '$search', text: 'deploy', revision: 2 });
+            assert.deepStrictEqual(form.state.fields.map(field => [field.name, field.label, field.required]), [
+                ['threadType', 'Message type', true], ['$search', 'Keywords to search for', true],
+                ['requestBody.groupId', 'Team', true], ['requestBody.channelId', 'Channel', true],
+            ]);
+            assert.strictEqual(form.state.canSubmit, false);
+
+            for (const [revision, name] of [[3, 'requestBody.groupId'], [4, 'requestBody.channelId']] as const) {
+                const field = nonNullValue(form.state.fields.find(candidate => candidate.name === name));
+                await form.handleMessage({ command: 'select', name, optionIds: [field.options[0].id], revision });
+            }
+            assert.strictEqual(form.state.canSubmit, true);
+            const values = nonNullValue(await form.handleMessage({ command: 'submit', revision: 5 }));
+            assert.deepStrictEqual(resolver.serializeParameters(operation, operation.inputs, values), [
+                { name: 'threadType', value: 'channel' },
+                { name: '$search', value: 'deploy' },
+                { name: 'requestBody', value: { groupId: 'team-1', channelId: 'channel-1' } },
+            ]);
+
+            await form.handleMessage({ command: 'select', name: 'threadType', optionIds: [], revision: 6 });
+            assert.deepStrictEqual(form.state.fields.map(field => field.name), ['threadType', '$search', 'requestBody']);
+            assert.strictEqual(form.state.canSubmit, false);
+        } finally {
+            form.dispose();
+        }
+        assert.deepStrictEqual(requests.map(entry => entry.request.path), [
+            '/flowbot/webhookTrigger/inputSchema/threadType/channel',
+            '/beta/me/joinedTeams',
+            '/beta/groups/team-1/channels',
+        ]);
+    });
+
     test('accepts the live OK status for dynamic folder results', async () => {
         const context = await createContext(new ScriptedUi([], [], []));
         const request = {
@@ -3046,6 +3129,56 @@ function createDependentValuesSwagger(): unknown {
                 get: {
                     operationId: 'ListFolders',
                     parameters: [{ name: 'mailbox', in: 'path', type: 'string', required: true }],
+                },
+            },
+        },
+    };
+}
+
+function createTeamsKeywordSwagger(): unknown {
+    return {
+        parameters: {
+            threadType: {
+                name: 'threadType', in: 'path', required: true, type: 'string',
+                'x-ms-summary': 'Message type', enum: ['channel', 'groupchat'],
+            },
+        },
+        definitions: {
+            DynamicWebhookTriggerRequestSchema: {
+                type: 'object',
+                properties: {},
+                'x-ms-dynamic-schema': {
+                    operationId: 'GetWebhookTriggerRequestSchema',
+                    parameters: { threadType: { parameter: 'threadType' } },
+                    'value-path': 'schema',
+                },
+            },
+        },
+        paths: {
+            '/{connectionId}/trigger/{threadType}/keyword': {
+                post: {
+                    operationId: target.operationId,
+                    parameters: [
+                        { $ref: '#/parameters/threadType' },
+                        { name: '$search', in: 'query', required: true, type: 'string', 'x-ms-summary': 'Keywords to search for' },
+                        { name: 'requestBody', in: 'body', required: true, schema: { $ref: '#/definitions/DynamicWebhookTriggerRequestSchema' } },
+                    ],
+                },
+            },
+            '/{connectionId}/flowbot/webhookTrigger/inputSchema/threadType/{threadType}': {
+                get: {
+                    operationId: 'GetWebhookTriggerRequestSchema',
+                    'x-ms-visibility': 'internal',
+                    parameters: [{ name: 'threadType', in: 'path', required: true, type: 'string' }],
+                },
+            },
+            '/{connectionId}/beta/me/joinedTeams': {
+                get: { operationId: 'GetAllTeams', parameters: [] },
+            },
+            '/{connectionId}/beta/groups/{groupId}/channels': {
+                get: {
+                    operationId: 'GetChannelsForGroup',
+                    parameters: [{ name: 'groupId', in: 'path', required: true, type: 'string' }],
                 },
             },
         },
