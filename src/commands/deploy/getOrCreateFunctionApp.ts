@@ -11,6 +11,7 @@ import { localize } from "../../localize";
 import { ResolvedFunctionAppResource } from "../../tree/ResolvedFunctionAppResource";
 import { type SlotTreeItem } from "../../tree/SlotTreeItem";
 import { ResolvedContainerizedFunctionAppResource } from "../../tree/containerizedFunctionApp/ResolvedContainerizedFunctionAppResource";
+import { SettledExecuteActivity } from "../../utils/activityUtils";
 import { pickFunctionApp } from "../../utils/pickFunctionApp";
 import { treeUtils } from "../../utils/treeUtils";
 import { SubscriptionListStep } from "../SubscriptionListStep";
@@ -77,7 +78,14 @@ export async function getOrCreateFunctionApp(context: IFuncDeployContext & Parti
     if (!node) {
         context.activityTitle = localize('functionAppCreateActivityTitle', 'Create Function App "{0}"', nonNullProp(context, 'newSiteName'));
         context.disableSharedKeyAccess = context.useManagedIdentity && context.useFlexConsumptionPlan;
-        await wizard.execute();
+        // Deploy reuses this context, so keep the create activity from showing the deploy wizard's children.
+        const wizardActivity = context.wizardActivity;
+        context.wizardActivity = SettledExecuteActivity;
+        try {
+            await wizard.execute();
+        } finally {
+            context.wizardActivity = wizardActivity;
+        }
 
         const resolved = context.dockerfilePath ? new ResolvedContainerizedFunctionAppResource(context as ISubscriptionContext, nonNullProp(context, 'site')) :
             new ResolvedFunctionAppResource(context as ISubscriptionContext, nonNullProp(context, 'site'));
