@@ -1,5 +1,10 @@
 # Change Log
 
+## Unreleased
+
+### Fixed
+* Keep explicitly selected Connector Trigger functions enabled when a new project inherits disabled settings from its sample ([5417](https://github.com/microsoft/vscode-azurefunctions/issues/5417)).
+
 ## 1.23.0 - 2026-11-17
 
 ### Overview
