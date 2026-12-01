@@ -11,7 +11,7 @@ import { hostFileName } from '../constants';
 import { parseJson } from '../utils/parseJson';
 import { getConnectorTriggerRegistrations } from './connectorTriggerBindings';
 import { type ConnectorTriggerDeliveryMode } from './connectorTriggerSelection';
-import { isRecord } from './connectorTriggerUtils';
+import { escapeRegExp, isRecord } from './connectorTriggerUtils';
 
 const pollingFolderName = 'polling';
 const webhookFolderName = 'webhook';
@@ -239,7 +239,9 @@ export async function findConnectorSampleFunctionPaths(projectPath: string, func
 export async function findConnectorSampleProject(
     repositoryPath: string, connectorId: string, operationIds: readonly string[], deliveryMode: ConnectorTriggerDeliveryMode,
 ): Promise<string | undefined> {
-    const managedApi = new RegExp(`managedApis/${connectorId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i');
+    const escapedId = escapeRegExp(connectorId);
+    // Samples either reference the managed API path or declare the connector by name in their trigger configuration.
+    const managedApi = new RegExp(`managedApis/${escapedId}(?![\\w-])|["']?connectorName["']?\\s*:\\s*["']${escapedId}["']`, 'i');
     if (!await AzExtFsExtra.pathExists(repositoryPath)) {
         return undefined;
     }
