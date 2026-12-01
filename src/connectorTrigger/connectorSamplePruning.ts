@@ -112,13 +112,61 @@ function getHookEntryPatterns(name: string): RegExp[] {
     ];
 }
 
+/** Single-line statements that add one optional trigger or create one trigger by function name. */
+function getHookStatementPatterns(name: string): RegExp[] {
+    return [
+        // PowerShell: $triggers += @{ functionName = 'Name'; ... }
+        new RegExp(`^[ \\t]*\\$\\w+[ \\t]*\\+=[ \\t]*@\\{[ \\t]*functionName[ \\t]*=[ \\t]*'${name}'[^\\r\\n]*\\}[ \\t]*(?:\\r?\\n|$)`, 'gm'),
+        // Unindented helper call: create_trigger 'Name' 'operation'
+        new RegExp(`^[A-Za-z_][\\w-]*[ \\t]+["']${name}["'](?:[ \\t]+["'][^"'\\r\\n]*["'])*[ \\t]*(?:\\r?\\n|$)`, 'gm'),
+    ];
+}
+
+/** Removes removed names from single-line PowerShell string arrays such as @('Name', 'Other'). */
+function removePowerShellListItems(content: string, names: ReadonlySet<string>): string {
+    return content.replace(/@\([ \t]*'[\w$]+'(?:[ \t]*,[ \t]*'[\w$]+')*[ \t]*\)/g, list => {
+        const items = [...list.matchAll(/'([\w$]+)'/g)].map(match => match[1]);
+        const remaining = items.filter(item => !names.has(item));
+        return remaining.length === items.length ? list : `@(${remaining.map(item => `'${item}'`).join(', ')})`;
+    });
+}
+
+/**
+ * Removes removed names from single-line Bash arrays: bare names such as `optional=(Name Other)` and
+ * trigger entries such as `triggers+=("Name|operation|parameters" ...)`. Emptied arrays stay valid Bash.
+ */
+function removeShellListItems(content: string, names: ReadonlySet<string>): string {
+    return content.replace(/^([ \t]*)(\w+)(\+?=)\(([^\r\n]*)\)([ \t]*)$/gm, (line, indent: string, variable: string, operator: string, inner: string, trailing: string) => {
+        const rebuild = (items: string[]) => `${indent}${variable}${operator}(${items.join(' ')})${trailing}`;
+        if (/^[ \t]*(?:[A-Za-z_]\w*[ \t]*)*$/.test(inner)) {
+            const items = inner.split(/[ \t]+/).filter(Boolean);
+            const remaining = items.filter(item => !names.has(item));
+            return remaining.length === items.length ? line : rebuild(remaining);
+        }
+        const entries = [...inner.matchAll(/"([A-Za-z_]\w*)\|(?:[^"\\\r\n]|\\.)*"/g)];
+        if (entries.length && !inner.replace(/"[A-Za-z_]\w*\|(?:[^"\\\r\n]|\\.)*"/g, '').trim()) {
+            const remaining = entries.filter(entry => !names.has(entry[1])).map(entry => entry[0]);
+            return remaining.length === entries.length ? line : rebuild(remaining);
+        }
+        // One entry whose parameters contain nested quotes, e.g. "Name|operation|$(jq ... "$value" ...)"
+        const single = /^[ \t]*"([A-Za-z_]\w*)\|/.exec(inner);
+        if (single && names.has(single[1]) && !/"[ \t]+"[A-Za-z_]\w*\|/.test(inner) && /"[ \t]*$/.test(inner)) {
+            return rebuild([]);
+        }
+        return line;
+    });
+}
+
 function removeHookEntries(content: string, names: Iterable<string>): string {
+    const nameSet = new Set(names);
     let result = content;
-    for (const name of names) {
-        for (const pattern of getHookEntryPatterns(escapeRegExp(name))) {
+    for (const name of nameSet) {
+        const escaped = escapeRegExp(name);
+        for (const pattern of [...getHookEntryPatterns(escaped), ...getHookStatementPatterns(escaped)]) {
             result = result.replace(pattern, '');
         }
     }
+    result = removeShellListItems(removePowerShellListItems(result, nameSet), nameSet);
     // A removed final PowerShell array element leaves the previous element's separator before `)`.
     return result === content ? content : result.replace(/,([ \t]*\r?\n[ \t]*\))/g, '$1');
 }
