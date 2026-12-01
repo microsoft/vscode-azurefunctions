@@ -1,5 +1,10 @@
 # Change Log
 
+## Unreleased
+
+### Fixed
+* Show dynamically described body fields when configuring Connector Trigger events, including Teams keyword events ([5412](https://github.com/microsoft/vscode-azurefunctions/issues/5412)).
+
 ## 1.23.0 - 2026-11-17
 
 ### Overview
