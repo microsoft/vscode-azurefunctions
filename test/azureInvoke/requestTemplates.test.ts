@@ -156,6 +156,8 @@ suite('Azure Invoke validateRequestTemplate', () => {
         { label: 'a variable in the host', overrides: { url: 'http://{{guid}}/accounts' }, error: invokeErrorPatterns.variableInUrlHost },
         { label: 'an undeclared variable', overrides: { body: 'Client: {{missing}}' }, error: templateErrorPatterns.undeclaredVariable },
         { label: 'a malformed variable', overrides: { body: 'Client: {{guid' }, error: templateErrorPatterns.malformedVariable },
+        // Send-time resolution rejects a stray '}}' too, so preflight must catch it before prerequisites run.
+        { label: 'a stray closing brace', overrides: { body: 'Client: {{guid}} }}' }, error: templateErrorPatterns.malformedVariable },
         { label: 'an unquoted JSON variable', overrides: { body: '{"id":{{guid}}}' }, error: templateErrorPatterns.invalidJsonTemplate },
         {
             label: 'plain text declared as JSON',

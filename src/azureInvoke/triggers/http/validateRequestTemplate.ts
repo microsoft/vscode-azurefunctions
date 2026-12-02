@@ -6,7 +6,7 @@
 import { localize } from '../../../localize';
 import { type HttpHeaderOrQueryParameter, type HttpRequest } from '../../models/httpSchema';
 import { prepareHttpRequest, validateRequestMethodAndBody } from './prepareHttpRequest';
-import { httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
+import { assertWellFormedPlaceholders, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
 
 const placeholderTempValue = 'value';
 
@@ -27,19 +27,12 @@ export function validateRequestTemplate(request: HttpRequest): void {
 
     // Check that the request can be prepared before the real values are available.
     const substitutePlaceholdersForValidation = (template: string): string => {
-        const result = template.replace(placeholderPattern, (_match, name: string) => {
+        return template.replace(placeholderPattern, (_match, name: string) => {
             if (!allowedPlaceholderNames.has(name)) {
                 throw new Error(localize('azureInvoke.unknownVariable', 'A variable is not defined. Use {{guid}} for a generated UUID or add its source link in Dependencies before sending.'));
             }
             return placeholderTempValue;
         });
-
-        // Valid placeholders were replaced above. Treat any remaining '{{' as malformed, even if it was meant as literal text.
-        if (result.includes('{{')) {
-            throw new Error(localize('azureInvoke.invalidVariable', 'Use response variables in the form {{name}}.'));
-        }
-
-        return result;
     };
 
     // Copies one header or query row, replacing placeholders in its value only when enabled.
@@ -53,20 +46,32 @@ export function validateRequestTemplate(request: HttpRequest): void {
             throw new Error(localize('azureInvoke.variableFieldName', 'Use variables in field values, not field names.'));
         }
 
+        assertWellFormedPlaceholders(param.value);
         return { ...param, value: substitutePlaceholdersForValidation(param.value) };
     };
 
+    assertWellFormedPlaceholders(request.url);
+
     const body = request.body;
-    // Only bodies with placeholder syntax need this template check.
-    if (body.includes('{{') && shouldExpectJsonBody(request)) {
+    // Match resolveRequestBindings: only bodies with placeholder syntax are resolved, and JSON is checked value by value
+    // because a nested object legitimately ends in '}}'.
+    if (body.includes('{{')) {
         let parsed: unknown;
+        let isJson = true;
         try {
             parsed = JSON.parse(body);
         } catch {
-            throw new Error(localize('azureInvoke.variableJson', 'Use valid JSON with quoted placeholders, such as {"id":"{{accountId}}"}, in a linked JSON body.'));
+            if (shouldExpectJsonBody(request)) {
+                throw new Error(localize('azureInvoke.variableJson', 'Use valid JSON with quoted placeholders, such as {"id":"{{accountId}}"}, in a linked JSON body.'));
+            }
+            isJson = false;
         }
 
-        validateJsonFieldNames(parsed);
+        if (isJson) {
+            validateJsonTemplate(parsed);
+        } else {
+            assertWellFormedPlaceholders(body);
+        }
     }
 
     prepareHttpRequest({
@@ -81,13 +86,15 @@ export function validateRequestTemplate(request: HttpRequest): void {
 /**
  * Walks a parsed JSON body depth-first using a stack.
  * The body is the root, and object values and array items are its children.
- * Throws if any field name contains '{{'. Placeholders may supply values, not names.
+ * Throws if any field name contains '{{' (placeholders may supply values, not names) or any string value has malformed placeholders.
  */
-function validateJsonFieldNames(parsedBody: unknown): void {
+function validateJsonTemplate(parsedBody: unknown): void {
     const pending = [parsedBody];
     while (pending.length) {
         const value = pending.pop();
-        if (Array.isArray(value)) {
+        if (typeof value === 'string') {
+            assertWellFormedPlaceholders(value);
+        } else if (Array.isArray(value)) {
             // Array items have no field names of their own, but they can contain objects with names to check.
             for (const child of value) {
                 pending.push(child);
