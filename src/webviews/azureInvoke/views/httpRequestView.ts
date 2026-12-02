@@ -164,6 +164,8 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
             item.tabIndex = selected ? 0 : -1;
             getElement(`#${item.getAttribute('aria-controls')}`).hidden = !selected;
         }
+        // Narrow editors scroll the tab strip without a visible scrollbar.
+        tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     tabs.forEach((tab, index) => {
         tab.addEventListener('click', () => selectTab(tab));

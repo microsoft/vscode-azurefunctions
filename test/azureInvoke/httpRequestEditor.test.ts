@@ -40,6 +40,8 @@ suite('Azure Invoke request editor', () => {
                 document.querySelectorAll('#query-rows input')[1].value = 'saved query';
                 document.querySelector('#header-rows input').value = 'x-functions-key';
                 document.querySelectorAll('#header-rows input')[1].value = 'example-key';
+                document.querySelector('#add-query').click();
+                document.querySelector('#add-header').click();
                 document.querySelector('#request-form').dispatchEvent(new Event('input', { bubbles: true }));
                 document.querySelector('#save').click();
                 await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
@@ -55,7 +57,8 @@ suite('Azure Invoke request editor', () => {
             assert.strictEqual(saved.group, 'Customers');
             assert.strictEqual(saved.request.url, `${testServer.baseUrl}/echo`);
             assert.strictEqual(saved.request.body, 'saved body for a future POST');
-            assert.strictEqual(saved.request.headers[0].value, 'example-key');
+            assert.deepStrictEqual(saved.request.query, [{ name: 'tag', value: 'saved query' }]);
+            assert.deepStrictEqual(saved.request.headers, [{ name: 'x-functions-key', value: 'example-key' }]);
 
             const reopened = new InvocationEditor(extensionContext, saved, true, updated => invoke.collection.save(updated));
             editors.push(reopened);

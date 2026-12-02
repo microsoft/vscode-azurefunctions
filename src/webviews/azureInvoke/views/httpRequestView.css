@@ -70,7 +70,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 }
 
 .tabs { display: flex; border-bottom: 1px solid var(--vscode-panel-border); margin-bottom: 16px; }
-.tabs button { background: transparent; color: var(--vscode-descriptionForeground); border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 14px; }
+.tabs button { flex-shrink: 0; white-space: nowrap; background: transparent; color: var(--vscode-descriptionForeground); border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 14px; }
 .tabs button[aria-selected="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-focusBorder); }
 [role="tabpanel"] { min-height: 190px; }
 .entry-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 20px 32px; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -85,5 +85,5 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
     .request-bar { flex-wrap: wrap; }
     .url-field { flex-basis: calc(100% - 118px); }
     .tabs button { padding: 10px; }
-    .tabs { overflow-x: auto; }
+    .tabs { overflow-x: auto; scrollbar-width: none; }
 }

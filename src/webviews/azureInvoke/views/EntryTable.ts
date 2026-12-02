@@ -36,17 +36,21 @@ export class EntryTable {
 
     /**
      * Returns the current rows as new objects, including unchecked rows.
+     * Rows with no name or value are skipped, so the empty starter row isn't saved.
      */
     public read(): HttpHeaderOrQueryParameter[] {
-        return Array.from(this.rows.children, row => {
+        return Array.from(this.rows.children).flatMap(row => {
             const [name, value, enabled] = row.querySelectorAll('input');
-            return {
+            if (!name.value.trim() && !value.value) {
+                return [];
+            }
+            return [{
                 name: name.value,
                 value: value.value,
                 // Omit `enabled` when it's the default (checked) and the original entry didn't set it,
                 // so an untouched row saves back in the same shape it loaded in.
                 ...((row instanceof HTMLElement && row.dataset.explicitEnabled === 'true') || !enabled.checked ? { enabled: enabled.checked } : {}),
-            };
+            }];
         });
     }
 
