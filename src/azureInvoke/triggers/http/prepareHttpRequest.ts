@@ -72,7 +72,9 @@ export function prepareHttpRequest(input: unknown) {
         } catch {
             throw new Error(localize('azureInvoke.invalidHeader', 'Enter valid HTTP header names and values.'));
         }
-        headers.set(name, headers.has(name) ? `${headers.get(name)}, ${entry.value}` : entry.value);
+        // Repeated headers combine with ', ', except Cookie, whose pairs are separated by '; ' (RFC 6265).
+        const separator = name.toLowerCase() === 'cookie' ? '; ' : ', ';
+        headers.set(name, headers.has(name) ? `${headers.get(name)}${separator}${entry.value}` : entry.value);
     }
 
     return { input, url, headers };

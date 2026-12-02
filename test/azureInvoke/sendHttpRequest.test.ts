@@ -31,7 +31,12 @@ suite('Azure Invoke HTTP requests', () => {
             method: 'POST',
             url: `${testServer.baseUrl}/echo?tag=first`,
             query: [{ name: 'tag', value: 'second' }, { name: 'name', value: 'a & b' }],
-            headers: [{ name: 'Content-Type', value: 'application/json' }, { name: 'x-functions-key', value: 'example-key' }],
+            headers: [
+                { name: 'Content-Type', value: 'application/json' },
+                { name: 'x-functions-key', value: 'example-key' },
+                { name: 'Cookie', value: 'a=1' },
+                { name: 'cookie', value: 'b=2' },
+            ],
             body: '{"hello":"world"}',
         }));
         // The echo endpoint reports what reached the server, not what the caller passed in.
@@ -42,6 +47,8 @@ suite('Azure Invoke HTTP requests', () => {
         assert.strictEqual(echoed.url, '/echo?tag=first&tag=second&name=a+%26+b');
         assert.strictEqual(echoed.headers['content-type'], 'application/json');
         assert.strictEqual(echoed.headers['x-functions-key'], 'example-key');
+        // Repeated Cookie rows must use the cookie separator, not the ', ' used for other headers.
+        assert.strictEqual(echoed.headers.cookie, 'a=1; b=2');
         assert.strictEqual(echoed.body, '{"hello":"world"}');
         assert.ok(response.headers.some(header => header.name === 'content-type'));
     });
