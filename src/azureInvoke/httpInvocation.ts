@@ -84,10 +84,11 @@ export function planInvocationChain(root: HttpInvocation, getInvocation: (id: st
 /** Validates a set of invocations as a whole: each definition, unique IDs, and every dependency chain. */
 export function validateInvocations(invocations: readonly HttpInvocation[]): void {
     invocations.forEach(validateInvocation);
-    if (new Set(invocations.map(invocation => invocation.id)).size !== invocations.length) {
+    const invocationsById = new Map(invocations.map(invocation => [invocation.id, invocation]));
+    if (invocationsById.size !== invocations.length) {
         throw new Error(localize('azureInvoke.duplicateInvocation', 'The collection contains duplicate invocation IDs.'));
     }
     for (const invocation of invocations) {
-        planInvocationChain(invocation, id => invocations.find(source => source.id === id));
+        planInvocationChain(invocation, id => invocationsById.get(id));
     }
 }
