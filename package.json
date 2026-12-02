@@ -1683,7 +1683,8 @@
         "websocket": "^1.0.29",
         "which": "^5.0.0",
         "xml2js": "^0.5.0",
-        "yauzl": "^3.4.0"
+        "yauzl": "^3.4.0",
+        "zod": "^4.2.0"
     },
     "extensionDependencies": [
         "ms-azuretools.vscode-azureresourcegroups"
