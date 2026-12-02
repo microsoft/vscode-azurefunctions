@@ -69,11 +69,11 @@ suite('Azure Invoke resolveRequestBindings', () => {
         assert.deepStrictEqual(input, original);
     });
 
-    test('reads the sent JSON, response header and status without parsing an empty response body', () => {
+    test('reads the sent JSON, response header (by any casing) and status without parsing an empty response body', () => {
         // An empty response body must not prevent bindings that read other parts of the result.
         const resolved = resolveRequestBindings(template({
             body: 'client={{clientId}}; account={{account}}; status={{status}}',
-            bindings: [binding('clientId', '/request/body/clientId'), binding('account', '/headers/x-account'), binding('status', '/status')],
+            bindings: [binding('clientId', '/request/body/clientId'), binding('account', '/headers/X-Account'), binding('status', '/status')],
         }), () => result('', '{"clientId":"abc"}'));
 
         assert.strictEqual(resolved.body, 'client=abc; account=primary; status=201');

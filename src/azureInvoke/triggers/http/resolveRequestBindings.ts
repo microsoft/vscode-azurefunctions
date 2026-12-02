@@ -121,7 +121,9 @@ function readBindingSource(source: CachedInvocationResult, pointer: string): unk
         status: source.result.response.status,
     };
 
-    return readSelector(selectorRoot, pointer);
+    // Header keys are lowercase, so match a selector like /headers/Location case-insensitively.
+    const normalizedPointer = pointer.replace(/^\/headers\/[^/]*/, headerSelector => headerSelector.toLowerCase());
+    return readSelector(selectorRoot, normalizedPointer);
 }
 
 /**
