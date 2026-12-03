@@ -31,7 +31,12 @@ suite('Azure Invoke HTTP requests', () => {
             method: 'POST',
             url: `${testServer.baseUrl}/echo?tag=first`,
             query: [{ name: 'tag', value: 'second' }, { name: 'name', value: 'a & b' }],
-            headers: [{ name: 'Content-Type', value: 'application/json' }, { name: 'x-functions-key', value: 'example-key' }],
+            headers: [
+                { name: 'Content-Type', value: 'application/json' },
+                { name: 'x-functions-key', value: 'example-key' },
+                { name: 'Cookie', value: 'a=1' },
+                { name: 'cookie', value: 'b=2' },
+            ],
             body: '{"hello":"world"}',
         }));
         // The echo endpoint reports what reached the server, not what the caller passed in.
@@ -42,6 +47,8 @@ suite('Azure Invoke HTTP requests', () => {
         assert.strictEqual(echoed.url, '/echo?tag=first&tag=second&name=a+%26+b');
         assert.strictEqual(echoed.headers['content-type'], 'application/json');
         assert.strictEqual(echoed.headers['x-functions-key'], 'example-key');
+        // Repeated Cookie rows must use the cookie separator, not the ', ' used for other headers.
+        assert.strictEqual(echoed.headers.cookie, 'a=1; b=2');
         assert.strictEqual(echoed.body, '{"hello":"world"}');
         assert.ok(response.headers.some(header => header.name === 'content-type'));
     });
@@ -95,12 +102,9 @@ suite('Azure Invoke HTTP requests', () => {
             { ...request(), method: 'TRACE' },
             { ...request(), headers: [null] },
 
-            // URL validation, including route syntax that Invoke does not substitute.
+            // URL validation. Route placeholders such as {id} are checked on the template by validateRequestTemplate.
             request({ url: 'file:///etc/passwd' }),
             request({ url: 'not a URL' }),
-            request({ url: `${testServer.baseUrl}/api/posts/{id}` }),
-            request({ url: `${testServer.baseUrl}/api/posts/%7Bid%7D` }),
-            request({ url: `${testServer.baseUrl}/api/posts/:id` }),
             request({ url: 'https://name:password@example.com' }),
             request({ body: 'GET body' }),
             request({ query: [{ name: '', value: 'value' }] }),
@@ -147,8 +151,8 @@ suite('Azure Invoke HTTP requests', () => {
         }
     });
 
-    // /slow withholds headers; /slow-body sends headers but leaves the body incomplete.
-    for (const route of ['/slow', '/slow-body']) {
+    // /slow withholds headers; /slow-body sends headers but leaves the body incomplete; /slow-gzip-body does the same with a compressed body.
+    for (const route of ['/slow', '/slow-body', '/slow-gzip-body']) {
         test(`times out requests to ${route}`, async () => {
             await assert.rejects(send(request({ url: `${testServer.baseUrl}${route}` }), undefined, 50), transportErrorPatterns.timeout);
         });
