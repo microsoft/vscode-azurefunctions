@@ -9,7 +9,7 @@ import { UserCancelledError, type IActionContext } from '@microsoft/vscode-azext
 import { isIPv4 } from 'net';
 import { localize } from '../../../localize';
 import { type HttpResponse } from '../../models/httpRunModel';
-import { type HttpRequest } from '../../models/httpSchema';
+import { type AzInvokeHttpRequest } from '../../models/httpSchema';
 import { prepareHttpRequest } from './prepareHttpRequest';
 
 const maxResponseBodyBytes = 5 * 1024 * 1024;
@@ -26,11 +26,11 @@ export function assertLoopbackUrl(url: URL): void {
     }
 }
 
-export function isLocalHttpRequest(request: HttpRequest): boolean {
+export function isLocalHttpRequest(request: AzInvokeHttpRequest): boolean {
     return isLoopbackHost(new URL(request.url).hostname);
 }
 
-export function assertLocalHttpRequest(request: HttpRequest): void {
+export function assertLocalHttpRequest(request: AzInvokeHttpRequest): void {
     assertLoopbackUrl(new URL(request.url));
 }
 

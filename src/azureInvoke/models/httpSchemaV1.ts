@@ -78,7 +78,7 @@ export const httpResponseBindingSchemaV1 = z.object({
 /**
  * Version 1 of an HTTP request: an editable template before resolution, or concrete values after it.
  */
-export const httpRequestSchemaV1 = z.object({
+export const azInvokeHttpRequestSchemaV1 = z.object({
     method: z.enum(httpMethods),
     url: z.string(),
     query: z.array(httpHeaderOrQueryParameterSchemaV1).check(z.maxLength(maxHttpEntries)),
@@ -101,7 +101,7 @@ export const httpInvocationSchemaV1 = z.object({
     name: invocationNameSchemaV1,
     /** Optional folder label in the Invoke tree. Omit for a top-level entry. */
     group: z.optional(invocationNameSchemaV1),
-    request: httpRequestSchemaV1,
+    request: azInvokeHttpRequestSchemaV1,
 });
 
 export const httpTrigger = 'http';

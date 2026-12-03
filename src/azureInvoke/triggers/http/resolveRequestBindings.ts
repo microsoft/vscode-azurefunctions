@@ -6,12 +6,12 @@
 import { randomUUID } from 'crypto';
 import { localize } from '../../../localize';
 import { type HttpResponse } from '../../models/httpRunModel';
-import { type HttpHeaderOrQueryParameter, type HttpRequest, type HttpResponseBinding } from '../../models/httpSchema';
+import { type HttpHeaderOrQueryParameter, type AzInvokeHttpRequest, type HttpResponseBinding } from '../../models/httpSchema';
 import { assertWellFormedPlaceholders, exactPlaceholderPattern, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
 
 export interface HttpInvocationResult {
     /** The sent request, with its placeholders resolved. */
-    request: HttpRequest;
+    request: AzInvokeHttpRequest;
     response: HttpResponse;
 }
 
@@ -35,7 +35,7 @@ interface CachedInvocationResult {
  * Each binding maps a selector such as `/body/id` to a placeholder name such as `accountId`.
  * Returns a fresh HTTP request with substitutions applied and chain metadata omitted.
  */
-export function resolveRequestBindings(requestTemplate: HttpRequest, getResult: (id: string) => HttpInvocationResult): HttpRequest {
+export function resolveRequestBindings(requestTemplate: AzInvokeHttpRequest, getResult: (id: string) => HttpInvocationResult): AzInvokeHttpRequest {
     const bindingsMap = collectBindingValues(requestTemplate.bindings ?? [], getResult);
     const getPlaceholderValue = (name: string): unknown => {
         // Generate the UUID only if used, and reuse it for every {{guid}} in this request.
@@ -179,7 +179,7 @@ function resolveRequestUrl(urlTemplate: string, getPlaceholderValue: GetPlacehol
 /**
  * Takes the body as stored in the template and returns the text to send on the wire.
  */
-function resolveRequestBody(requestTemplate: HttpRequest, getPlaceholderValue: GetPlaceholderValue): string {
+function resolveRequestBody(requestTemplate: AzInvokeHttpRequest, getPlaceholderValue: GetPlaceholderValue): string {
     const { body } = requestTemplate;
     if (!body.includes('{{')) {
         return body;

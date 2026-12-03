@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../localize';
-import { type HttpHeaderOrQueryParameter, type HttpRequest } from '../../models/httpSchema';
+import { type HttpHeaderOrQueryParameter, type AzInvokeHttpRequest } from '../../models/httpSchema';
 import { prepareHttpRequest, validateRequestMethodAndBody } from './prepareHttpRequest';
 import { assertWellFormedPlaceholders, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
 
@@ -13,7 +13,7 @@ const placeholderTempValue = 'value';
 /**
  * Checks a request template before any prerequisites run. Uses stand-in values in a copy and returns nothing on success.
  */
-export function validateRequestTemplate(request: HttpRequest): void {
+export function validateRequestTemplate(request: AzInvokeHttpRequest): void {
     validateRequestMethodAndBody(request);
 
     const authority = httpAuthorityPattern.exec(request.url)?.[0];
