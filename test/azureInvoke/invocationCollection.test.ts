@@ -67,14 +67,13 @@ suite('Azure Invoke collection and tree', () => {
         const saved = invocation();
         invoke.collection.save(saved);
         try {
-            const context = await createTestActionContext();
-            await invoke.chainRunner.sendRequest(context, saved);
+            await invoke.chainRunner.sendRequest(saved);
             assert.strictEqual(invoke.chainRunner.getStatus(saved.id)?.state, 'succeeded');
             invoke.collection.save({ ...saved, name: 'Renamed after running' });
             assert.strictEqual((getTreeItem(invoke, saved.id).iconPath as vscode.ThemeIcon).id, 'pass');
             const redirect = { ...saved, request: request({ url: `${testServer.baseUrl}/redirect` }) };
             invoke.collection.save(redirect);
-            await invoke.chainRunner.sendRequest(context, redirect);
+            await invoke.chainRunner.sendRequest(redirect);
             assert.strictEqual(invoke.chainRunner.getStatus(saved.id)?.state, 'failed');
             assert.strictEqual(invoke.chainRunner.getStatus(saved.id)?.statusCode, 302);
             invoke.chainRunner.clear();
@@ -99,12 +98,12 @@ suite('Azure Invoke collection and tree', () => {
                 return { status: 200, duration: 1, headers: [], body: '{}' };
             };
 
-            const lateRun = invoke.chainRunner.sendRequest(await createTestActionContext(), source, { saved: true });
+            const lateRun = invoke.chainRunner.sendRequest(source, { saved: true });
             invoke.chainRunner.clear();
             respond();
             await lateRun;
 
-            await assert.rejects(invoke.chainRunner.sendRequest(await createTestActionContext(), dependent, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+            await assert.rejects(invoke.chainRunner.sendRequest(dependent, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
         } finally {
             invoke.dispose();
         }
@@ -156,7 +155,7 @@ suite('Azure Invoke collection and tree', () => {
         try {
             for (const invocations of [[invocation()], [source], [source, target]]) {
                 invoke.collection.replaceAll(invocations);
-                await invoke.chainRunner.sendRequest(await createTestActionContext(), invocations[0]);
+                await invoke.chainRunner.sendRequest(invocations[0]);
                 const serialized = serializeInvocationCollection(invoke.collection.list());
                 assert.deepStrictEqual(parseInvocationCollection(serialized), invocations);
                 assert.strictEqual(JSON.parse(serialized).version, currentCollectionVersion);
