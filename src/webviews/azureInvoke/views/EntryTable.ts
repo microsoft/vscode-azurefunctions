@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type HttpHeaderOrQueryParameter } from '../../../azureInvoke/models/httpSchema';
+import { type AzInvokeHttpFieldRow } from '../../../azureInvoke/models/httpSchema';
 import { type HttpRequestViewLabels } from '../shared/invocationEditorProtocol';
 
 /**
@@ -15,7 +15,7 @@ export class EntryTable {
     public constructor(
         private readonly rows: HTMLElement,
         private readonly addButton: HTMLButtonElement,
-        entries: HttpHeaderOrQueryParameter[],
+        entries: AzInvokeHttpFieldRow[],
         private readonly labels: Pick<HttpRequestViewLabels, 'name' | 'value' | 'enabled' | 'remove'>,
         private readonly onChange: () => void,
     ) {
@@ -38,7 +38,7 @@ export class EntryTable {
      * Returns the current rows as new objects, including unchecked rows.
      * Rows with no name or value are skipped, so the empty starter row isn't saved.
      */
-    public read(): HttpHeaderOrQueryParameter[] {
+    public read(): AzInvokeHttpFieldRow[] {
         return Array.from(this.rows.children).flatMap(row => {
             const [name, value, enabled] = row.querySelectorAll('input');
             if (!name.value.trim() && !value.value) {
@@ -57,7 +57,7 @@ export class EntryTable {
     /**
      * Adds a row at the end of the table, filled from `entry` or empty.
      */
-    private append(entry?: HttpHeaderOrQueryParameter): void {
+    private append(entry?: AzInvokeHttpFieldRow): void {
         const row = document.createElement('div');
         row.className = 'entry-row';
         // Remember whether the original entry set `enabled`, so `read` can keep that shape.

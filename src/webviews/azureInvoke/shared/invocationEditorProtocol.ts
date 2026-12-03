@@ -3,8 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type HttpRequestStateMessage } from '../../../azureInvoke/models/httpRunModel';
-import { type HttpRequest } from '../../../azureInvoke/models/httpSchema';
+import { type AzInvokeHttpRunMessage } from '../../../azureInvoke/models/httpRunModel';
+import { type AzInvokeHttpRequest } from '../../../azureInvoke/models/httpSchema';
 
 /*
  * The contract between an invocation editor tab (InvocationEditor, in the extension) and its webview
@@ -19,9 +19,9 @@ export type HttpRequestMessage =
     // The webview is listening. The extension replays any run in progress.
     | { command: 'ready' }
     // Send the form's current request, which may have unsaved edits.
-    | { command: 'sendRequest'; request: HttpRequest }
+    | { command: 'sendRequest'; request: AzInvokeHttpRequest }
     // Save the form's current request. The extension replies with `requestSaved` or `saveError`.
-    | { command: 'saveRequest'; request: HttpRequest }
+    | { command: 'saveRequest'; request: AzInvokeHttpRequest }
     // Ask the extension to prompt for a new name. It replies with `renamed`.
     | { command: 'renameRequest' }
     // Cancel the run in progress.
@@ -32,7 +32,7 @@ export type HttpRequestMessage =
  */
 export type HttpResponseMessage =
     // Run progress for this invocation: started, response, or error. The run may have been started outside this tab.
-    | HttpRequestStateMessage
+    | AzInvokeHttpRunMessage
     // The last `saveRequest` was stored.
     | { command: 'requestSaved' }
     // The last `saveRequest` failed. `message` is shown above the form.
@@ -55,7 +55,7 @@ export interface HttpRequestViewConfiguration {
     /**
      * Request the form starts with.
      */
-    request: HttpRequest;
+    request: AzInvokeHttpRequest;
     /**
      * Whether the initial form matches an invocation already in the session collection. A new draft starts unsaved.
      */

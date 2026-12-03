@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { localize } from '../../localize';
 import { copyInvocation, planInvocationChain } from '../httpInvocation';
 import { type InvocationCollection } from '../InvocationCollection';
-import { type HttpRequestStateMessage, type HttpResponse } from '../models/httpRunModel';
+import { type AzInvokeHttpRunMessage, type AzInvokeHttpResponse } from '../models/httpRunModel';
 import { getRequestDependencies, type HttpInvocation } from '../models/httpSchema';
 import { resolveRequestBindings } from '../triggers/http/resolveRequestBindings';
 import { assertLocalHttpRequest, isLocalHttpRequest } from '../triggers/http/sendHttpRequest';
@@ -64,7 +64,7 @@ export class ChainInvocationRunner implements vscode.Disposable {
      * Sends `invocation` as given and returns its response. With `runDependencies`, first sends any
      * prerequisites from the collection; otherwise reuses their current results.
      */
-    public async sendRequest(context: IActionContext, invocation: HttpInvocation, options: InvocationRunOptions = {}): Promise<HttpResponse> {
+    public async sendRequest(context: IActionContext, invocation: HttpInvocation, options: InvocationRunOptions = {}): Promise<AzInvokeHttpResponse> {
         const state = this.state;
 
         // The target is being rerun, so its previous output must not feed dependents, even if this attempt fails early.
@@ -100,7 +100,7 @@ export class ChainInvocationRunner implements vscode.Disposable {
          * Sends one request through its shared runner. When `prerequisites` are given, they run inside its
          * `prepare` step, so the target reports running first and cancelling the target's runner stops the whole chain.
          */
-        const run = async (item: HttpInvocation, signal?: AbortSignal, prerequisites?: HttpInvocation[]): Promise<HttpResponse> => {
+        const run = async (item: HttpInvocation, signal?: AbortSignal, prerequisites?: HttpInvocation[]): Promise<AzInvokeHttpResponse> => {
             attempted.add(item.id);
             let inputs = new Map<string, RunOutput>();
             let resolvedRequest = item.request;
@@ -227,7 +227,7 @@ export class ChainInvocationRunner implements vscode.Disposable {
     /**
      * Converts a runner message into the invocation's status and notifies listeners.
      */
-    private updateStatus(state: RunState, id: string, message: HttpRequestStateMessage): void {
+    private updateStatus(state: RunState, id: string, message: AzInvokeHttpRunMessage): void {
         // A new attempt records its start time, and later messages keep it.
         // A request blocked before it started has no start time, so it uses the current time.
         const lastRun = message.command === 'requestStarted' ? new Date() : state.statuses.get(id)?.lastRun ?? new Date();

@@ -11,8 +11,8 @@ import { validateInvocation } from '../../../azureInvoke/httpInvocation';
 import { type InvocationRunOptions } from '../../../azureInvoke/invocationRunner/InvocationRunOptions';
 import { getRequestErrorMessage, InvocationRunner } from '../../../azureInvoke/invocationRunner/InvocationRunner';
 import { isValidInvocationName } from '../../../azureInvoke/models/collectionSchema';
-import { type HttpResponse } from '../../../azureInvoke/models/httpRunModel';
-import { isHttpRequest, type HttpInvocation, type HttpRequest } from '../../../azureInvoke/models/httpSchema';
+import { type AzInvokeHttpResponse } from '../../../azureInvoke/models/httpRunModel';
+import { isAzInvokeHttpRequest, type HttpInvocation, type AzInvokeHttpRequest } from '../../../azureInvoke/models/httpSchema';
 import { localize } from '../../../localize';
 import { type HttpRequestViewConfiguration, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
 import { getHttpRequestViewLabels } from './httpRequestLabels';
@@ -71,11 +71,11 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
      * Sends `request` through the chain runner when the tab is managed, or through the tab's own runner otherwise.
      * Throws if the tab is closed or `request` isn't a valid HTTP request.
      */
-    public async sendRequest(context: IActionContext, request: unknown, options: InvocationRunOptions = {}): Promise<HttpResponse> {
+    public async sendRequest(context: IActionContext, request: unknown, options: InvocationRunOptions = {}): Promise<AzInvokeHttpResponse> {
         if (this.isDisposed) {
             throw new Error(localize('azureInvoke.editorClosed', 'The invocation editor is closed. Reopen the invocation and try again.'));
         }
-        if (!isHttpRequest(request)) {
+        if (!isAzInvokeHttpRequest(request)) {
             throw new Error(localize('azureInvoke.invalidMessage', 'Invalid Azure Invoke request.'));
         }
 
@@ -235,5 +235,5 @@ interface HttpRequestExecution {
     /**
      * Sends the form's request through the chain runner. If omitted, the tab's own runner sends it.
      */
-    execute?: (context: IActionContext, request: HttpRequest, options: InvocationRunOptions) => Promise<HttpResponse>;
+    execute?: (context: IActionContext, request: AzInvokeHttpRequest, options: InvocationRunOptions) => Promise<AzInvokeHttpResponse>;
 }
