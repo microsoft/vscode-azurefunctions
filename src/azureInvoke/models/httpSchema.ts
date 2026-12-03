@@ -34,6 +34,10 @@ export const currentHttpSchemaVersion = httpSchemaVersionV1;
 
 export type AzInvokeHttpFieldRow = z.infer<typeof azInvokeHttpFieldRowSchema>;
 export type AzInvokeHttpRequestBinding = z.infer<typeof azInvokeHttpRequestBindingSchema>;
+/**
+ * Invoke's request fields as saved and edited, or after linked values are filled in.
+ * Not the transport request; `prepareHttpRequest` builds that from these fields.
+ */
 export type AzInvokeHttpRequest = z.infer<typeof azInvokeHttpRequestSchema>;
 export type HttpInvocation = Readonly<z.infer<typeof httpInvocationSchema>>;
 export type SavedHttpInvocation = z.infer<typeof savedHttpInvocationSchemaV1>;
