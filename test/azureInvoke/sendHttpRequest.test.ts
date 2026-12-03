@@ -154,8 +154,8 @@ suite('Azure Invoke HTTP requests', () => {
         }
     });
 
-    // /slow withholds headers; /slow-body sends headers but leaves the body incomplete.
-    for (const route of ['/slow', '/slow-body']) {
+    // /slow withholds headers; /slow-body sends headers but leaves the body incomplete; /slow-gzip-body does the same with a compressed body.
+    for (const route of ['/slow', '/slow-body', '/slow-gzip-body']) {
         test(`times out requests to ${route}`, async () => {
             await assert.rejects(send(request({ url: `${testServer.baseUrl}${route}` }), undefined, 50), transportErrorPatterns.timeout);
         });
