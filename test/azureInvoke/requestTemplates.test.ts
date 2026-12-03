@@ -5,6 +5,7 @@
 
 import * as assert from 'assert';
 import { type HttpRequest, type HttpResponseBinding } from '../../src/azureInvoke/models/httpSchema';
+import { prepareHttpRequest } from '../../src/azureInvoke/triggers/http/prepareHttpRequest';
 import { resolveRequestBindings, type HttpInvocationResult } from '../../src/azureInvoke/triggers/http/resolveRequestBindings';
 import { validateRequestTemplate } from '../../src/azureInvoke/triggers/http/validateRequestTemplate';
 import { request } from './azureInvokeTestUtils';
@@ -23,6 +24,7 @@ const templateErrorPatterns = {
     invalidJsonTemplate: /JSON with quoted placeholders/,
     variableInFieldName: /field values, not field names/,
     unnamedQueryParameter: /Enter a name for each query parameter/,
+    routePlaceholder: /Replace route placeholders/,
 };
 
 function template(overrides: Partial<HttpRequest> = {}): HttpRequest {
@@ -151,6 +153,15 @@ suite('Azure Invoke validateRequestTemplate', () => {
         }));
     });
 
+    test('checks route placeholders on the template, so linked values may contain braces', () => {
+        const input = template({ url: `${url}/{{itemId}}`, bindings: [binding('itemId', '/body/id')] });
+        validateRequestTemplate(input);
+
+        const resolved = resolveRequestBindings(input, () => result('{"id":"{abc}"}'));
+        assert.strictEqual(resolved.url, `${url}/%7Babc%7D`);
+        assert.strictEqual(prepareHttpRequest(resolved).url.pathname, '/accounts/%7Babc%7D');
+    });
+
     const invalidTemplates: { label: string; overrides: Partial<HttpRequest>; error: RegExp }[] = [
         // Placeholder syntax and placement.
         { label: 'a variable in the host', overrides: { url: 'http://{{guid}}/accounts' }, error: invokeErrorPatterns.variableInUrlHost },
@@ -172,6 +183,11 @@ suite('Azure Invoke validateRequestTemplate', () => {
         { label: 'a body on GET', overrides: { method: 'GET', body: 'data' }, error: invokeErrorPatterns.bodyOnGetOrHead },
         { label: 'a body on HEAD', overrides: { method: 'HEAD', body: 'data' }, error: invokeErrorPatterns.bodyOnGetOrHead },
         { label: 'an unnamed query parameter', overrides: { query: [{ name: '', value: '{{guid}}' }] }, error: templateErrorPatterns.unnamedQueryParameter },
+
+        // Route syntax that Invoke does not fill in.
+        { label: 'a braced route placeholder', overrides: { url: `${url}/{id}` }, error: templateErrorPatterns.routePlaceholder },
+        { label: 'an encoded route placeholder', overrides: { url: `${url}/%7Bid%7D` }, error: templateErrorPatterns.routePlaceholder },
+        { label: 'a colon route placeholder', overrides: { url: `${url}/:id` }, error: templateErrorPatterns.routePlaceholder },
     ];
 
     for (const { label, overrides, error } of invalidTemplates) {

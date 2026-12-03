@@ -102,12 +102,9 @@ suite('Azure Invoke HTTP requests', () => {
             { ...request(), method: 'TRACE' },
             { ...request(), headers: [null] },
 
-            // URL validation, including route syntax that Invoke does not substitute.
+            // URL validation. Route placeholders such as {id} are checked on the template by validateRequestTemplate.
             request({ url: 'file:///etc/passwd' }),
             request({ url: 'not a URL' }),
-            request({ url: `${testServer.baseUrl}/api/posts/{id}` }),
-            request({ url: `${testServer.baseUrl}/api/posts/%7Bid%7D` }),
-            request({ url: `${testServer.baseUrl}/api/posts/:id` }),
             request({ url: 'https://name:password@example.com' }),
             request({ body: 'GET body' }),
             request({ query: [{ name: '', value: 'value' }] }),

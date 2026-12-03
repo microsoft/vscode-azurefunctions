@@ -74,13 +74,29 @@ export function validateRequestTemplate(request: HttpRequest): void {
         }
     }
 
-    prepareHttpRequest({
+    const { url } = prepareHttpRequest({
         ...request,
         url: substitutePlaceholdersForValidation(request.url),
         body: substitutePlaceholdersForValidation(body),
         headers: request.headers.map(prepareParamForValidation),
         query: request.query.map(prepareParamForValidation),
     });
+
+    // Check route placeholders on the template as typed, with {{name}} replaced by a plain stand-in, not after linked
+    // values are filled in. A linked value may itself contain braces, such as a braced GUID:
+    //   `/api/items/{{itemId}}` with itemId `{abc}` -> sent as `/api/items/%7Babc%7D` (allowed)
+    //   `/api/items/{id}` typed in the template           -> rejected here
+    assertNoRoutePlaceholders(url);
+}
+
+/**
+ * Rejects unfilled route placeholders: raw or percent-encoded braces such as {id} or %7Bid%7D,
+ * or a whole colon-prefixed segment such as /:id.
+ */
+function assertNoRoutePlaceholders(url: URL): void {
+    if (/(?:\{|%7b)[^/]*(?:\}|%7d)|\/:[a-z_][\w-]*(?=\/|$)/i.test(url.pathname)) {
+        throw new Error(localize('azureInvoke.fillRouteValues', 'Replace route placeholders like {0} or {1} with a value, such as {2}, or use an Invoke variable like {3}.', '{id}', ':id', '123', '{{id}}'));
+    }
 }
 
 /**
