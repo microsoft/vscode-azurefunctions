@@ -3,8 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createTestActionContext, isUserCancelledError } from '@microsoft/vscode-azext-utils';
+import { isUserCancelledError } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
+import { createServer } from 'http';
+import { type AddressInfo } from 'net';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { sendHttpRequest } from '../../src/azureInvoke/triggers/http/sendHttpRequest';
 import { request, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
@@ -21,7 +23,7 @@ suite('Azure Invoke HTTP requests', () => {
     useInvokeTestServer();
 
     async function send(input: unknown, abort = new AbortController(), timeout = 2000) {
-        return await sendHttpRequest(await createTestActionContext(), input, abort.signal, timeout);
+        return await sendHttpRequest(input, abort.signal, timeout);
     }
 
     // ---- Request and response handling ----
@@ -51,6 +53,30 @@ suite('Azure Invoke HTTP requests', () => {
         assert.strictEqual(echoed.headers.cookie, 'a=1; b=2');
         assert.strictEqual(echoed.body, '{"hello":"world"}');
         assert.ok(response.headers.some(header => header.name === 'content-type'));
+    });
+
+    test('sends the request as written, ignoring proxy settings', async () => {
+        let proxyHits = 0;
+        const proxy = createServer((_request, response) => {
+            proxyHits++;
+            response.writeHead(502).end();
+        });
+        await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+        const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+        const proxyVariables = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'];
+        const savedEnv = proxyVariables.map(name => [name, process.env[name]] as const);
+        proxyVariables.forEach(name => process.env[name] = proxyUrl);
+        try {
+            const response = await send(request({ headers: [{ name: 'Accept-Language', value: 'fr-FR' }] }));
+            assert.strictEqual(proxyHits, 0);
+            const echoed = JSON.parse(response.body);
+            assert.strictEqual(echoed.headers['accept-language'], 'fr-FR');
+            assert.strictEqual(echoed.headers['x-ms-client-request-id'], undefined);
+            assert.strictEqual(echoed.headers['x-ms-correlation-request-id'], undefined);
+        } finally {
+            savedEnv.forEach(([name, value]) => value === undefined ? delete process.env[name] : process.env[name] = value);
+            proxy.close();
+        }
     });
 
     test('returns HTTP failures and their bodies without retrying', async () => {
