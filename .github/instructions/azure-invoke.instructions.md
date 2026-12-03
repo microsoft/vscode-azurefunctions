@@ -34,7 +34,7 @@ At send time, `resolveRequestBindings` reads the prerequisite results it is give
 | --- | --- |
 | `/body` or `/body/...` | The JSON response body or a field within it |
 | `/request/body` or `/request/body/...` | The JSON request body that was sent, after substitution |
-| `/headers/<name>` | A response header by its lowercase name |
+| `/headers/<name>` | A response header by name, case-insensitive |
 | `/status` | The numeric HTTP response status |
 
 Response selectors start at the top level. Use `/body/id` for a response field, not `/response/body/id`. There is no `/response` prefix.
