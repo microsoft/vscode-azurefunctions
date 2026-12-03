@@ -50,6 +50,15 @@ export function resolveRequestBindings(requestTemplate: AzInvokeHttpRequest, get
         return bindingsMap.get(name);
     };
 
+    return resolveRequestTemplate(requestTemplate, getPlaceholderValue);
+}
+
+/**
+ * Fills a request template's placeholders with values from `getPlaceholderValue`, which looks a value up by name.
+ * Sending passes linked values and validateRequestTemplate passes stand-ins, so both apply the same template rules.
+ * Returns a fresh HTTP request with chain metadata omitted.
+ */
+export function resolveRequestTemplate(requestTemplate: AzInvokeHttpRequest, getPlaceholderValue: GetPlaceholderValue): AzInvokeHttpRequest {
     return {
         method: requestTemplate.method,
         url: resolveRequestUrl(requestTemplate.url, getPlaceholderValue),
@@ -169,11 +178,19 @@ function resolveRequestUrl(urlTemplate: string, getPlaceholderValue: GetPlacehol
     }
 
     const url = substituteTextPlaceholders(urlTemplate, getPlaceholderValue, true);
-    if (new URL(url).origin !== new URL(urlTemplate).origin) {
+    if (parseUrl(url).origin !== parseUrl(urlTemplate).origin) {
         throw new Error(localize('azureInvoke.variableHost', 'Response variables cannot change a request host, protocol, or URL credentials.'));
     }
 
     return url;
+}
+
+function parseUrl(url: string): URL {
+    try {
+        return new URL(url);
+    } catch {
+        throw new Error(localize('azureInvoke.invalidUrl', 'Enter a valid HTTP or HTTPS URL.'));
+    }
 }
 
 /**
