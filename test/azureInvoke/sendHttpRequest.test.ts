@@ -55,6 +55,8 @@ suite('Azure Invoke HTTP requests', () => {
         assert.ok(response.headers.some(header => header.name === 'content-type'));
     });
 
+    // Guards the empty pipeline in sendHttpRequest. A default Azure SDK pipeline would send this request to the
+    // proxy and would add or overwrite the headers checked below.
     test('sends the request as written, ignoring proxy settings', async () => {
         let proxyHits = 0;
         const proxy = createServer((_request, response) => {
@@ -63,6 +65,7 @@ suite('Azure Invoke HTTP requests', () => {
         });
         await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
         const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+        // Set both cases, because proxy lookups differ in which names they read.
         const proxyVariables = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'];
         const savedEnv = proxyVariables.map(name => [name, process.env[name]] as const);
         proxyVariables.forEach(name => process.env[name] = proxyUrl);
