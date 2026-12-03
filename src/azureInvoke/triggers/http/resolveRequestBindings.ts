@@ -7,7 +7,7 @@ import { randomUUID } from 'crypto';
 import { localize } from '../../../localize';
 import { type HttpResponse } from '../../models/httpRunModel';
 import { type HttpHeaderOrQueryParameter, type HttpRequest, type HttpResponseBinding } from '../../models/httpSchema';
-import { exactPlaceholderPattern, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
+import { assertWellFormedPlaceholders, exactPlaceholderPattern, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
 
 export interface HttpInvocationResult {
     /** The sent request, with its placeholders resolved. */
@@ -121,7 +121,9 @@ function readBindingSource(source: CachedInvocationResult, pointer: string): unk
         status: source.result.response.status,
     };
 
-    return readSelector(selectorRoot, pointer);
+    // Header keys are lowercase, so match a selector like /headers/Location case-insensitively.
+    const normalizedPointer = pointer.replace(/^\/headers\/[^/]*/, headerSelector => headerSelector.toLowerCase());
+    return readSelector(selectorRoot, normalizedPointer);
 }
 
 /**
@@ -256,7 +258,9 @@ function resolveParameterValue(parameter: HttpHeaderOrQueryParameter, getPlaceho
  * Inserts scalar values into text, optionally encoding them for a URL path or query.
  */
 function substituteTextPlaceholders(template: string, getPlaceholderValue: GetPlaceholderValue, encodeForUrl = false): string {
-    const resolved = template.replace(placeholderPattern, (_match, name: string) => {
+    assertWellFormedPlaceholders(template);
+
+    return template.replace(placeholderPattern, (_match, name: string) => {
         const text = bindingValueToText(getPlaceholderValue(name));
         if (encodeForUrl && (text === '.' || text === '..')) {
             throw new Error(localize('azureInvoke.dotPathVariable', 'A URL response variable cannot be a dot path segment.'));
@@ -264,14 +268,6 @@ function substituteTextPlaceholders(template: string, getPlaceholderValue: GetPl
 
         return encodeForUrl ? encodeURIComponent(text) : text;
     });
-
-    // Check leftover braces against the original template so braces supplied by a result aren't treated as template syntax.
-    const placeholderBraces = /\{\{|\}\}/;
-    if (placeholderBraces.test(resolved) && placeholderBraces.test(template.replace(placeholderPattern, ''))) {
-        throw new Error(localize('azureInvoke.invalidVariable', 'Use response variables in the form {{name}}.'));
-    }
-
-    return resolved;
 }
 
 function bindingValueToText(value: unknown): string {
