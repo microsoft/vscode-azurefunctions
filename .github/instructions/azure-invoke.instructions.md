@@ -56,6 +56,7 @@ The resolver returns a new request and never writes substituted values back into
 
 - Rely on Azure Tools' built-in telemetry masking; do not set `maskEntireErrorMessage`. Throw fixed, localized messages, replace transport or third-party errors where they are thrown (see `getRequestError` in `sendHttpRequest.ts`), and add any user value that can reach an error to `context.valuesToMask`.
 - Only loopback targets (`localhost`, `127.x.x.x`, `[::1]`) can be sent.
+- Send through an empty `@azure/core-rest-pipeline` pipeline with `createDefaultHttpClient()`, not `createGenericClient`. Its default policies would send loopback requests, function keys included, through `HTTPS_PROXY`, and would change the user's request (for example, overwrite `Accept-Language` or add `x-ms-client-request-id`). Sent requests must match what the user wrote, with no retries or redirects.
 - Validate before storing or sending; return copies, never stored objects.
 - Keep models browser-safe: no Node or vscode imports and no imports from outside `models/`.
 - `src/azureInvoke` never imports from `tree`, `commands`, `webviews`, or `chat`.
