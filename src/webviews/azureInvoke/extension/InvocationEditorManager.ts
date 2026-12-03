@@ -44,7 +44,7 @@ export class InvocationEditorManager implements vscode.Disposable {
         // Share the chain runner's runner for this invocation, so a run started anywhere shows in this tab.
         const editor = new InvocationEditor(this.context, invocation, saved, snapshot => this.collection.save(snapshot), {
             runner: this.chainRunner.getInvocationRunner(invocation.id),
-            execute: (context, request, options) => this.chainRunner.sendRequest(context, { ...invocation, request }, options),
+            execute: (request, options) => this.chainRunner.sendRequest({ ...invocation, request }, options),
         });
         this.editors.set(invocation.id, editor);
 
