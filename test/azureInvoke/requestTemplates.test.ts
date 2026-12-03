@@ -25,6 +25,7 @@ const templateErrorPatterns = {
     variableInFieldName: /field values, not field names/,
     unnamedQueryParameter: /Enter a name for each query parameter/,
     routePlaceholder: /Replace route placeholders/,
+    invalidUrl: /Enter a valid HTTP or HTTPS URL/,
 };
 
 function template(overrides: Partial<AzInvokeHttpRequest> = {}): AzInvokeHttpRequest {
@@ -45,6 +46,23 @@ function result(responseBody: string, sentBody = ''): HttpInvocationResult {
 function unexpectedLookup(): never {
     assert.fail('This template should not need a prerequisite result.');
 }
+
+// Bodies that start with '{' but are text: a leading '{{' is a placeholder, and an explicit text Content-Type decides.
+const textBodyTemplates: { label: string; body: string; contentType?: string; sent: string | RegExp }[] = [
+    { label: 'a leading placeholder with no Content-Type', body: '{{guid}}', sent: uuidV4Pattern },
+    { label: 'a leading placeholder with a text/plain Content-Type', body: '{{token}} suffix', contentType: 'text/plain', sent: 'abc123 suffix' },
+    { label: 'unquoted JSON-like placeholders with a text/plain Content-Type', body: '{"id": {{accountId}}}', contentType: 'text/plain', sent: '{"id": 42}' },
+];
+
+function textBodyTemplate(body: string, contentType: string | undefined): AzInvokeHttpRequest {
+    return template({
+        body,
+        headers: contentType ? [{ name: 'Content-Type', value: contentType }] : [],
+        bindings: [binding('token', '/body/token'), binding('accountId', '/body/accountId')],
+    });
+}
+
+const textBodySource = result('{"token":"abc123","accountId":42}');
 
 suite('Azure Invoke resolveRequestBindings', () => {
     test('preserves selected JSON types, resolves nested values, and leaves the template unchanged', () => {
@@ -129,6 +147,17 @@ suite('Azure Invoke resolveRequestBindings', () => {
             assert.throws(() => resolveRequestBindings({ ...input, url: `${url}/{{value}}` }, () => result(JSON.stringify(segment))), bindingErrorPatterns.dotPathSegment);
         }
     });
+
+    for (const { label, body, contentType, sent } of textBodyTemplates) {
+        test(`sends ${label} as text`, () => {
+            const resolved = resolveRequestBindings(textBodyTemplate(body, contentType), () => textBodySource);
+            if (typeof sent === 'string') {
+                assert.strictEqual(resolved.body, sent);
+            } else {
+                assert.match(resolved.body, sent);
+            }
+        });
+    }
 });
 
 suite('Azure Invoke validateRequestTemplate', () => {
@@ -162,6 +191,21 @@ suite('Azure Invoke validateRequestTemplate', () => {
         assert.strictEqual(prepareHttpRequest(resolved).url.pathname, '/accounts/%7Babc%7D');
     });
 
+    for (const { label, body, contentType } of textBodyTemplates) {
+        test(`accepts ${label}`, () => {
+            validateRequestTemplate(textBodyTemplate(body, contentType));
+        });
+    }
+
+    test('checks JSON-escaped placeholder names the same way sending resolves them', () => {
+        const bindings = [binding('accountId', '/body/id')];
+        assert.throws(() => validateRequestTemplate(template({ body: '{"id":"{{mi\\u0073sing}}"}', bindings })), templateErrorPatterns.undeclaredVariable);
+
+        const input = template({ body: '{"id":"{{acc\\u006funtId}}"}', bindings });
+        validateRequestTemplate(input);
+        assert.strictEqual(resolveRequestBindings(input, () => result('{"id":42}')).body, '{"id":42}');
+    });
+
     const invalidTemplates: { label: string; overrides: Partial<AzInvokeHttpRequest>; error: RegExp }[] = [
         // Placeholder syntax and placement.
         { label: 'a variable in the host', overrides: { url: 'http://{{guid}}/accounts' }, error: invokeErrorPatterns.variableInUrlHost },
@@ -183,6 +227,7 @@ suite('Azure Invoke validateRequestTemplate', () => {
         { label: 'a body on GET', overrides: { method: 'GET', body: 'data' }, error: invokeErrorPatterns.bodyOnGetOrHead },
         { label: 'a body on HEAD', overrides: { method: 'HEAD', body: 'data' }, error: invokeErrorPatterns.bodyOnGetOrHead },
         { label: 'an unnamed query parameter', overrides: { query: [{ name: '', value: '{{guid}}' }] }, error: templateErrorPatterns.unnamedQueryParameter },
+        { label: 'an unparsable URL', overrides: { url: 'http://local host/accounts' }, error: templateErrorPatterns.invalidUrl },
 
         // Route syntax that Invoke does not fill in.
         { label: 'a braced route placeholder', overrides: { url: `${url}/{id}` }, error: templateErrorPatterns.routePlaceholder },
