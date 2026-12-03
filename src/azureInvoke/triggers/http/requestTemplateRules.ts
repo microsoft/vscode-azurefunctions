@@ -26,19 +26,17 @@ export function assertWellFormedPlaceholders(template: string): void {
 export const httpAuthorityPattern = /^https?:\/\/[^/?#]+/i;
 
 export function shouldExpectJsonBody({ body, headers }: AzInvokeHttpRequest): boolean {
-    // Treat a leading '[' or '{' as JSON even without a Content-Type header.
-    const startsWithJsonObjectOrArray = /^\s*[\[{]/.test(body);
-    if (startsWithJsonObjectOrArray) {
-        return true;
-    }
-
-    const hasEnabledJsonContentType = headers.some(header =>
+    const contentType = headers.find(header =>
         // Ignore unchecked headers because they will not be sent.
         header.enabled !== false &&
         // HTTP header names are case-insensitive.
-        header.name.toLowerCase() === 'content-type' &&
-        /json/i.test(header.value)
+        header.name.toLowerCase() === 'content-type'
     );
+    // An explicit Content-Type decides.
+    if (contentType) {
+        return /json/i.test(contentType.value);
+    }
 
-    return hasEnabledJsonContentType;
+    // Otherwise guess from a leading '[' or '{'. A leading '{{' is a placeholder, not a JSON object.
+    return /^\s*(?:\[|\{(?!\{))/.test(body);
 }

@@ -46,6 +46,23 @@ function unexpectedLookup(): never {
     assert.fail('This template should not need a prerequisite result.');
 }
 
+// Bodies that start with '{' but are text: a leading '{{' is a placeholder, and an explicit text Content-Type decides.
+const textBodyTemplates: { label: string; body: string; contentType?: string; sent: string | RegExp }[] = [
+    { label: 'a leading placeholder with no Content-Type', body: '{{guid}}', sent: uuidV4Pattern },
+    { label: 'a leading placeholder with a text/plain Content-Type', body: '{{token}} suffix', contentType: 'text/plain', sent: 'abc123 suffix' },
+    { label: 'unquoted JSON-like placeholders with a text/plain Content-Type', body: '{"id": {{accountId}}}', contentType: 'text/plain', sent: '{"id": 42}' },
+];
+
+function textBodyTemplate(body: string, contentType: string | undefined): AzInvokeHttpRequest {
+    return template({
+        body,
+        headers: contentType ? [{ name: 'Content-Type', value: contentType }] : [],
+        bindings: [binding('token', '/body/token'), binding('accountId', '/body/accountId')],
+    });
+}
+
+const textBodySource = result('{"token":"abc123","accountId":42}');
+
 suite('Azure Invoke resolveRequestBindings', () => {
     test('preserves selected JSON types, resolves nested values, and leaves the template unchanged', () => {
         const input = template({
@@ -129,6 +146,17 @@ suite('Azure Invoke resolveRequestBindings', () => {
             assert.throws(() => resolveRequestBindings({ ...input, url: `${url}/{{value}}` }, () => result(JSON.stringify(segment))), bindingErrorPatterns.dotPathSegment);
         }
     });
+
+    for (const { label, body, contentType, sent } of textBodyTemplates) {
+        test(`sends ${label} as text`, () => {
+            const resolved = resolveRequestBindings(textBodyTemplate(body, contentType), () => textBodySource);
+            if (typeof sent === 'string') {
+                assert.strictEqual(resolved.body, sent);
+            } else {
+                assert.match(resolved.body, sent);
+            }
+        });
+    }
 });
 
 suite('Azure Invoke validateRequestTemplate', () => {
@@ -161,6 +189,12 @@ suite('Azure Invoke validateRequestTemplate', () => {
         assert.strictEqual(resolved.url, `${url}/%7Babc%7D`);
         assert.strictEqual(prepareHttpRequest(resolved).url.pathname, '/accounts/%7Babc%7D');
     });
+
+    for (const { label, body, contentType } of textBodyTemplates) {
+        test(`accepts ${label}`, () => {
+            validateRequestTemplate(textBodyTemplate(body, contentType));
+        });
+    }
 
     const invalidTemplates: { label: string; overrides: Partial<AzInvokeHttpRequest>; error: RegExp }[] = [
         // Placeholder syntax and placement.
