@@ -25,6 +25,7 @@ const templateErrorPatterns = {
     variableInFieldName: /field values, not field names/,
     unnamedQueryParameter: /Enter a name for each query parameter/,
     routePlaceholder: /Replace route placeholders/,
+    invalidUrl: /Enter a valid HTTP or HTTPS URL/,
 };
 
 function template(overrides: Partial<AzInvokeHttpRequest> = {}): AzInvokeHttpRequest {
@@ -196,6 +197,15 @@ suite('Azure Invoke validateRequestTemplate', () => {
         });
     }
 
+    test('checks JSON-escaped placeholder names the same way sending resolves them', () => {
+        const bindings = [binding('accountId', '/body/id')];
+        assert.throws(() => validateRequestTemplate(template({ body: '{"id":"{{mi\\u0073sing}}"}', bindings })), templateErrorPatterns.undeclaredVariable);
+
+        const input = template({ body: '{"id":"{{acc\\u006funtId}}"}', bindings });
+        validateRequestTemplate(input);
+        assert.strictEqual(resolveRequestBindings(input, () => result('{"id":42}')).body, '{"id":42}');
+    });
+
     const invalidTemplates: { label: string; overrides: Partial<AzInvokeHttpRequest>; error: RegExp }[] = [
         // Placeholder syntax and placement.
         { label: 'a variable in the host', overrides: { url: 'http://{{guid}}/accounts' }, error: invokeErrorPatterns.variableInUrlHost },
@@ -217,6 +227,7 @@ suite('Azure Invoke validateRequestTemplate', () => {
         { label: 'a body on GET', overrides: { method: 'GET', body: 'data' }, error: invokeErrorPatterns.bodyOnGetOrHead },
         { label: 'a body on HEAD', overrides: { method: 'HEAD', body: 'data' }, error: invokeErrorPatterns.bodyOnGetOrHead },
         { label: 'an unnamed query parameter', overrides: { query: [{ name: '', value: '{{guid}}' }] }, error: templateErrorPatterns.unnamedQueryParameter },
+        { label: 'an unparsable URL', overrides: { url: 'http://local host/accounts' }, error: templateErrorPatterns.invalidUrl },
 
         // Route syntax that Invoke does not fill in.
         { label: 'a braced route placeholder', overrides: { url: `${url}/{id}` }, error: templateErrorPatterns.routePlaceholder },
