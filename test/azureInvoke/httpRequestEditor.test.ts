@@ -213,8 +213,9 @@ suite('Azure Invoke request editor', () => {
                 three.querySelector('.grip').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
                 if (!three.draggable) throw new Error('The grip does not start a drag.');
                 three.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }));
+                // Drop on the bottom edge: it is below the midpoint even when a background webview has no layout (all bounds 0).
                 const below = seven.getBoundingClientRect();
-                seven.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientY: below.bottom - 1 }));
+                seven.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientY: below.bottom }));
                 three.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
                 if (groups() !== 'source-7,source-3' || three.draggable) throw new Error('Dragging did not reorder.');
                 if (document.documentElement.scrollWidth > window.innerWidth) throw new Error('Dependencies overflow the page.');
