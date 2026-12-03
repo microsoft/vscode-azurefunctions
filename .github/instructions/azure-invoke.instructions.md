@@ -93,7 +93,7 @@ The saved format is defined once, in `src/azureInvoke/models/`. Import from ther
 Code outside `models/` imports only from the current files. The one exception is `collectionFile.ts`, which reads every version it supports, so it imports each versioned schema it accepts.
 
 - `collectionSchema.ts`: the file's outer `{ version, invocations }` object and the fields every invocation shares (`id`, `name`, `group`).
-- `httpSchema.ts`: the HTTP invocation and request, and named limits such as `maxRequestBodyBytes`. `HttpInvocation`, `HttpRequest`, and the other saved types are inferred from it. `isHttpInvocation` and `isHttpRequest` check against it.
+- `httpSchema.ts`: the HTTP invocation and request, and named limits such as `maxRequestBodyBytes`. `HttpInvocation`, `AzInvokeHttpRequest`, and the other saved types are inferred from it. `isHttpInvocation` and `isAzInvokeHttpRequest` check against it.
 
 ### How versions are managed
 

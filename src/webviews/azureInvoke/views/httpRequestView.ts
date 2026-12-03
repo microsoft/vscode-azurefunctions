@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { getRequestDependencies, httpMethods, type HttpRequest } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies, httpMethods, type AzInvokeHttpRequest } from '../../../azureInvoke/models/httpSchema';
 import { type HttpRequestMessage, type HttpRequestViewConfiguration, type HttpRequestViewLabels, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
 import { EntryTable } from './EntryTable';
 import { ResponseBindingsEditor } from './ResponseBindingsEditor';
@@ -247,7 +247,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
      * Reads the form into a new request. Save and Send both use it, so they always see the same values,
      * including unchecked rows and body text kept while the body is disabled.
      */
-    function readRequest(): HttpRequest {
+    function readRequest(): AzInvokeHttpRequest {
         return {
             method: httpMethods[method.selectedIndex],
             url: getElement<HTMLInputElement>('#url').value,
