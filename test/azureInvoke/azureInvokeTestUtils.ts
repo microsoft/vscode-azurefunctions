@@ -8,7 +8,7 @@ import { type AddressInfo } from 'net';
 import { gzipSync } from 'zlib';
 import { InvocationCollection } from '../../src/azureInvoke/InvocationCollection';
 import { ChainInvocationRunner } from '../../src/azureInvoke/invocationRunner/ChainInvocationRunner';
-import { type HttpInvocation, type HttpRequest } from '../../src/azureInvoke/models/httpSchema';
+import { type HttpInvocation, type AzInvokeHttpRequest } from '../../src/azureInvoke/models/httpSchema';
 
 /** A local HTTP server with fixed routes for exercising requests, chains, and failures. */
 export const testServer = {
@@ -105,7 +105,7 @@ export function useInvokeTestServer(): void {
     });
 }
 
-export function request(overrides: Partial<HttpRequest> = {}): HttpRequest {
+export function request(overrides: Partial<AzInvokeHttpRequest> = {}): AzInvokeHttpRequest {
     return { method: 'GET', url: `${testServer.baseUrl}/echo`, headers: [], query: [], body: '', ...overrides };
 }
 

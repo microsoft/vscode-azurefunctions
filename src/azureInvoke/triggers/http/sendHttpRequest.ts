@@ -8,8 +8,8 @@ import { createGenericClient } from '@microsoft/vscode-azext-azureutils';
 import { UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import { isIPv4 } from 'net';
 import { localize } from '../../../localize';
-import { type HttpResponse } from '../../models/httpRunModel';
-import { type HttpRequest } from '../../models/httpSchema';
+import { type AzInvokeHttpResponse } from '../../models/httpRunModel';
+import { type AzInvokeHttpRequest } from '../../models/httpSchema';
 import { prepareHttpRequest } from './prepareHttpRequest';
 
 const maxResponseBodyBytes = 5 * 1024 * 1024;
@@ -26,11 +26,11 @@ export function assertLoopbackUrl(url: URL): void {
     }
 }
 
-export function isLocalHttpRequest(request: HttpRequest): boolean {
+export function isLocalHttpRequest(request: AzInvokeHttpRequest): boolean {
     return isLoopbackHost(new URL(request.url).hostname);
 }
 
-export function assertLocalHttpRequest(request: HttpRequest): void {
+export function assertLocalHttpRequest(request: AzInvokeHttpRequest): void {
     assertLoopbackUrl(new URL(request.url));
 }
 
@@ -62,7 +62,7 @@ export async function sendHttpRequest(
     request: unknown,
     abortSignal: AbortSignal,
     timeout: number | undefined,
-): Promise<HttpResponse> {
+): Promise<AzInvokeHttpResponse> {
     const { input, url, headers } = prepareHttpRequest(request);
     assertLoopbackUrl(url);
 

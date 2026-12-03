@@ -7,7 +7,7 @@
 // no Node or vscode imports, and no imports of other src/azureInvoke files outside models/.
 
 import { type z } from 'zod/mini';
-import { httpHeaderOrQueryParameterSchemaV1, httpInvocationSchemaV1, httpRequestSchemaV1, httpResponseBindingSchemaV1, httpSchemaVersionV1, savedHttpInvocationSchemaV1 } from './httpSchemaV1';
+import { azInvokeHttpFieldRowSchemaV1, httpInvocationSchemaV1, azInvokeHttpRequestSchemaV1, azInvokeHttpRequestBindingSchemaV1, httpSchemaVersionV1, savedHttpInvocationSchemaV1 } from './httpSchemaV1';
 
 /*
  * The current saved HTTP invocation format. Code outside models/ imports from here, never from a versioned file.
@@ -22,27 +22,27 @@ import { httpHeaderOrQueryParameterSchemaV1, httpInvocationSchemaV1, httpRequest
  */
 
 export {
-    bindingNamePattern, httpMethods, httpTrigger, isResponseBindingName, isResponsePointer,
+    bindingNamePattern, httpMethods, httpTrigger, isRequestBindingName, isResultPointer,
     maxBindingSelectorLength, maxHttpDependencies, maxHttpEntries, maxRequestBodyBytes,
 } from './httpSchemaV1';
 
-export const httpHeaderOrQueryParameterSchema = httpHeaderOrQueryParameterSchemaV1;
-export const httpResponseBindingSchema = httpResponseBindingSchemaV1;
-export const httpRequestSchema = httpRequestSchemaV1;
+export const azInvokeHttpFieldRowSchema = azInvokeHttpFieldRowSchemaV1;
+export const azInvokeHttpRequestBindingSchema = azInvokeHttpRequestBindingSchemaV1;
+export const azInvokeHttpRequestSchema = azInvokeHttpRequestSchemaV1;
 export const httpInvocationSchema = httpInvocationSchemaV1;
 export const currentHttpSchemaVersion = httpSchemaVersionV1;
 
-export type HttpHeaderOrQueryParameter = z.infer<typeof httpHeaderOrQueryParameterSchema>;
-export type HttpResponseBinding = z.infer<typeof httpResponseBindingSchema>;
-export type HttpRequest = z.infer<typeof httpRequestSchema>;
+export type AzInvokeHttpFieldRow = z.infer<typeof azInvokeHttpFieldRowSchema>;
+export type AzInvokeHttpRequestBinding = z.infer<typeof azInvokeHttpRequestBindingSchema>;
+export type AzInvokeHttpRequest = z.infer<typeof azInvokeHttpRequestSchema>;
 export type HttpInvocation = Readonly<z.infer<typeof httpInvocationSchema>>;
 export type SavedHttpInvocation = z.infer<typeof savedHttpInvocationSchemaV1>;
 
 /**
  * Checks shape and limits only. Doesn't check the body size, whether the URL can be sent, or whether linked invocations exist.
  */
-export function isHttpRequest(value: unknown): value is HttpRequest {
-    return httpRequestSchema.safeParse(value).success;
+export function isAzInvokeHttpRequest(value: unknown): value is AzInvokeHttpRequest {
+    return azInvokeHttpRequestSchema.safeParse(value).success;
 }
 
 /**
@@ -65,6 +65,6 @@ export function isHttpInvocation(value: unknown): value is HttpInvocation {
  *     ],
  * }); // ['ship-order', 'get-customer']
  */
-export function getRequestDependencies(request: Pick<HttpRequest, 'dependsOn' | 'bindings'>): string[] {
+export function getRequestDependencies(request: Pick<AzInvokeHttpRequest, 'dependsOn' | 'bindings'>): string[] {
     return [...new Set([...(request.dependsOn ?? []), ...(request.bindings ?? []).map(binding => binding.sourceId)])];
 }

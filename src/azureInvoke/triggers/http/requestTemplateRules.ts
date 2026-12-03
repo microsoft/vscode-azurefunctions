@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../localize';
-import { bindingNamePattern, type HttpRequest } from '../../models/httpSchema';
+import { bindingNamePattern, type AzInvokeHttpRequest } from '../../models/httpSchema';
 
 // Matches placeholders (e.g. {{accountId}}) and captures the name inside the braces.
 const placeholderSource = String.raw`\{\{(${bindingNamePattern})\}\}`;
@@ -25,7 +25,7 @@ export function assertWellFormedPlaceholders(template: string): void {
 // Match the scheme and authority (e.g. 'http://localhost:7071' from 'http://localhost:7071/api/accounts').
 export const httpAuthorityPattern = /^https?:\/\/[^/?#]+/i;
 
-export function shouldExpectJsonBody({ body, headers }: HttpRequest): boolean {
+export function shouldExpectJsonBody({ body, headers }: AzInvokeHttpRequest): boolean {
     // Treat a leading '[' or '{' as JSON even without a Content-Type header.
     const startsWithJsonObjectOrArray = /^\s*[\[{]/.test(body);
     if (startsWithJsonObjectOrArray) {
