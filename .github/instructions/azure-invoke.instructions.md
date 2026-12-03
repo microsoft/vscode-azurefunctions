@@ -46,7 +46,7 @@ At send time, `resolveRequestBindings` reads the prerequisite results the chain 
 | --- | --- |
 | `/body` or `/body/...` | The JSON response body or a field within it |
 | `/request/body` or `/request/body/...` | The JSON request body that was sent, after substitution |
-| `/headers/<name>` | A response header by its lowercase name |
+| `/headers/<name>` | A response header by name, case-insensitive |
 | `/status` | The numeric HTTP response status |
 
 Response selectors start at the top level. Use `/body/id` for a response field, not `/response/body/id`. There is no `/response` prefix.
@@ -54,6 +54,7 @@ Response selectors start at the top level. Use `/body/id` for a response field, 
 Selectors can walk object properties and array indexes, such as `/body/items/0/id`. Use `~1` for `/` and `~0` for `~` in key names. A selector fails if a field is missing or the body it reads is not valid JSON. The resolver parses each source body only when a selector needs it and reuses the parsed value within that request.
 
 - URL variables are percent-encoded. They cannot change the destination, and `.` and `..` are rejected as substitution values in the URL.
+- Route placeholders that Invoke does not fill in, such as `{id}`, `%7Bid%7D`, or `/:id`, are rejected by `validateRequestTemplate` on the template as typed, never after linked values are filled in. A linked value may contain braces, such as a braced GUID. For example, `/api/items/{{itemId}}` with itemId `{abc}` is sent as `/api/items/%7Babc%7D`, while a typed `/api/items/{id}` is rejected. Do not re-add this check to `prepareHttpRequest` or any other send-time step, and do not add a send path that skips `validateRequestTemplate`.
 - Text bodies and enabled query and header values accept strings, numbers, and booleans. Placeholders go in values, not field names. Disabled entries are left alone.
 - Invoke does not send bodies with GET or HEAD. A send with a nonempty body fails preflight before any prerequisite runs.
 - Quote placeholders in JSON. A placeholder that fills an entire JSON string keeps the selected value's type, including objects, arrays, and `null`. A placeholder embedded in a longer string stays text and must select a string, number, or boolean.
