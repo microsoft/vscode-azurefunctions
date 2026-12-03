@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createTestActionContext, isUserCancelledError } from '@microsoft/vscode-azext-utils';
+import { isUserCancelledError } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
 import { createServer } from 'http';
 import { type AddressInfo } from 'net';
@@ -50,20 +50,19 @@ suite('Azure Invoke request chains', () => {
         };
         invoke.collection.saveMany([target, source]);
         try {
-            const action = await createTestActionContext();
             const before = testServer.receivedRequests;
             for (const name of ['guid', '', 'a'.repeat(65), 'account id', 'account\nid', 'account{id}']) {
                 assert.throws(() => invoke.collection.save({ ...target, request: { ...target.request, bindings: [{ name, sourceId: source.id, pointer: '/body' }] } }), chainErrorPatterns.invalidBindingName);
             }
-            await assert.rejects(invoke.chainRunner.sendRequest(action, { ...target, request: { ...target.request, url: 'http://{{guid}}/echo' } }, { saved: true, runDependencies: true }), invokeErrorPatterns.variableInUrlHost);
+            await assert.rejects(invoke.chainRunner.sendRequest({ ...target, request: { ...target.request, url: 'http://{{guid}}/echo' } }, { saved: true, runDependencies: true }), invokeErrorPatterns.variableInUrlHost);
             assert.strictEqual(testServer.receivedRequests, before, 'An invalid generator destination ran its prerequisite.');
-            await invoke.chainRunner.sendRequest(action, target, { saved: true, runDependencies: true });
+            await invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
             invoke.collection.save({ ...source, request: { ...source.request, body: '{"email":"changed-{{guid}}@example.com"}' } });
-            await assert.rejects(invoke.chainRunner.sendRequest(action, target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
             invoke.collection.save({ ...source, request: { ...source.request, body: 'not JSON' } });
-            await assert.rejects(invoke.chainRunner.sendRequest(action, target, { saved: true, runDependencies: true }), invokeErrorPatterns.invalidLinkedRequestJson);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true }), invokeErrorPatterns.invalidLinkedRequestJson);
             invoke.collection.save({ ...source, request: { ...source.request, body: '{}' } });
-            await assert.rejects(invoke.chainRunner.sendRequest(action, target, { saved: true, runDependencies: true }), invokeErrorPatterns.missingBindingField);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true }), invokeErrorPatterns.missingBindingField);
         } finally {
             invoke.dispose();
         }
@@ -88,7 +87,7 @@ suite('Azure Invoke request chains', () => {
         };
         invoke.collection.save(target);
         try {
-            const result = await invoke.chainRunner.sendRequest(await createTestActionContext(), target, { saved: true, runDependencies: true });
+            const result = await invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
             const echo = JSON.parse(result.body);
             const body = JSON.parse(echo.body);
             assert.strictEqual(body.count, 0);
@@ -135,7 +134,7 @@ suite('Azure Invoke request chains', () => {
 
                 // Repair the prerequisite and verify that the entire chain can run again.
                 invoke.collection.save({ ...source, request: request() });
-                await invoke.chainRunner.sendRequest(await createTestActionContext(), target, { saved: true, runDependencies: true });
+                await invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
                 assert.strictEqual(testServer.receivedRequests, before + 4);
                 for (const invocation of [source, middle, target]) {
                     assert.strictEqual((getTreeItem(invoke, invocation.id).iconPath as vscode.ThemeIcon).id, 'pass');
@@ -151,30 +150,29 @@ suite('Azure Invoke request chains', () => {
         const [source, target] = accountChain();
         invoke.collection.replaceAll([target, source]);
         try {
-            const action = await createTestActionContext();
             const requestCountBeforeSend = testServer.receivedRequests;
-            await assert.rejects(invoke.chainRunner.sendRequest(action, target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
             assert.strictEqual(testServer.receivedRequests, requestCountBeforeSend);
 
             // A successful prerequisite is not enough if its response is missing the bound field.
-            await invoke.chainRunner.sendRequest(action, source, { saved: true });
+            await invoke.chainRunner.sendRequest(source, { saved: true });
             const requestCountAfterPrerequisite = testServer.receivedRequests;
             const targetWithMissingField = {
                 ...target,
                 request: { ...target.request, bindings: [{ name: 'accountId', sourceId: source.id, pointer: '/body/missing' }] },
             };
-            await assert.rejects(invoke.chainRunner.sendRequest(action, targetWithMissingField, { saved: true }), invokeErrorPatterns.missingBindingField);
+            await assert.rejects(invoke.chainRunner.sendRequest(targetWithMissingField, { saved: true }), invokeErrorPatterns.missingBindingField);
             assert.strictEqual(testServer.receivedRequests, requestCountAfterPrerequisite);
 
             // Establish a working chain, then invalidate its successful result by editing the prerequisite.
-            await invoke.chainRunner.sendRequest(action, target, { saved: true });
+            await invoke.chainRunner.sendRequest(target, { saved: true });
             invoke.collection.save({ ...source, request: { ...source.request, body: '{"changed":true}' } });
-            await assert.rejects(invoke.chainRunner.sendRequest(action, target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
             invoke.collection.save({ ...source, request: request({ url: `${testServer.baseUrl}/error` }) });
             const requestCountBeforeFailingChain = testServer.receivedRequests;
-            await assert.rejects(invoke.chainRunner.sendRequest(action, target, { saved: true, runDependencies: true }), chainErrorPatterns.prerequisiteFailed);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true }), chainErrorPatterns.prerequisiteFailed);
             assert.strictEqual(testServer.receivedRequests, requestCountBeforeFailingChain + 1);
-            await assert.rejects(invoke.chainRunner.sendRequest(action, target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
 
             // A malformed target must fail preflight before the now-valid prerequisite can run.
             invoke.collection.save(source);
@@ -186,7 +184,7 @@ suite('Azure Invoke request chains', () => {
                 { ...target.request, method: 'POST' as const, body: '{"id":{{accountId}}}' },
                 { ...target.request, method: 'POST' as const, body: '{"{{guid}}":"value"}' },
             ]) {
-                await assert.rejects(invoke.chainRunner.sendRequest(action, { ...target, request: invalid }, { saved: true, runDependencies: true }));
+                await assert.rejects(invoke.chainRunner.sendRequest({ ...target, request: invalid }, { saved: true, runDependencies: true }));
             }
             assert.strictEqual(testServer.receivedRequests, beforeInvalid, 'An invalid target ran a mutating prerequisite.');
         } finally {
@@ -210,14 +208,14 @@ suite('Azure Invoke request chains', () => {
             assert.deepStrictEqual(parseInvocationCollection(content), [source, target]);
             const before = testServer.receivedRequests;
             const accounts = testServer.accountBodies.length;
-            await invoke.chainRunner.sendRequest(await createTestActionContext(), root, { saved: true, runDependencies: true });
+            await invoke.chainRunner.sendRequest(root, { saved: true, runDependencies: true });
             assert.strictEqual(testServer.receivedRequests, before + 4);
             assert.strictEqual(testServer.accountBodies.length, accounts + 1);
-            await invoke.chainRunner.sendRequest(await createTestActionContext(), root, { saved: true });
+            await invoke.chainRunner.sendRequest(root, { saved: true });
             assert.strictEqual(testServer.receivedRequests, before + 5);
-            await invoke.chainRunner.sendRequest(await createTestActionContext(), source, { saved: true });
+            await invoke.chainRunner.sendRequest(source, { saved: true });
             const afterSource = testServer.receivedRequests;
-            await assert.rejects(invoke.chainRunner.sendRequest(await createTestActionContext(), root, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+            await assert.rejects(invoke.chainRunner.sendRequest(root, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
             assert.strictEqual(testServer.receivedRequests, afterSource, 'An old transitive result was reused.');
         } finally {
             invoke.dispose();
@@ -233,16 +231,16 @@ suite('Azure Invoke request chains', () => {
         // Wait until the server has received the prerequisite before trying to run it again.
         const prerequisiteStarted = new Promise<void>(resolve => testServer.server.once('request', () => resolve()));
         const requestCountBeforeRun = testServer.receivedRequests;
-        const chainRun = invoke.chainRunner.sendRequest(await createTestActionContext(), target, { signal: abort.signal, saved: true, runDependencies: true });
+        const chainRun = invoke.chainRunner.sendRequest(target, { signal: abort.signal, saved: true, runDependencies: true });
         try {
             await prerequisiteStarted;
-            await assert.rejects(invoke.chainRunner.sendRequest(await createTestActionContext(), source, { saved: true }), chainErrorPatterns.invocationBusy);
+            await assert.rejects(invoke.chainRunner.sendRequest(source, { saved: true }), chainErrorPatterns.invocationBusy);
             abort.abort();
             await assert.rejects(chainRun, isUserCancelledError);
             assert.strictEqual(testServer.receivedRequests, requestCountBeforeRun + 1);
 
             // Sending only the target cannot reuse a cancelled prerequisite.
-            await assert.rejects(invoke.chainRunner.sendRequest(await createTestActionContext(), target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
             assert.strictEqual(testServer.receivedRequests, requestCountBeforeRun + 1);
         } finally {
             abort.abort();
@@ -277,7 +275,7 @@ suite('Azure Invoke request chains', () => {
                     if (!document.querySelector('#response-body').hidden) throw new Error(action + ' displayed a response.');
                 }
             `);
-            await assert.rejects(invoke.chainRunner.sendRequest(await createTestActionContext(), target, { saved: true, runDependencies: true }), invokeErrorPatterns.loopbackOnly);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true }), invokeErrorPatterns.loopbackOnly);
             assert.strictEqual(remoteRequests, 0, 'A non-loopback request was sent.');
             assert.strictEqual(testServer.receivedRequests, before, 'A local prerequisite ran before the chain was rejected.');
             assert.strictEqual(testServer.accountBodies.length, accounts);

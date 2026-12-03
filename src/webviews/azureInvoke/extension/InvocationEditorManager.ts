@@ -56,7 +56,7 @@ export class InvocationEditorManager implements vscode.Disposable {
         const editor = new InvocationEditor(this.context, invocation, saved, snapshot => this.collection.save(snapshot), {
             runner: this.chainRunner.getInvocationRunner(invocation.id),
             sources: this.getSources(invocation.id),
-            execute: (context, request, options) => this.chainRunner.sendRequest(context, { ...invocation, request }, options),
+            execute: (request, options) => this.chainRunner.sendRequest({ ...invocation, request }, options),
         });
         this.editors.set(invocation.id, editor);
 
