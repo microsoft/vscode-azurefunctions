@@ -5,6 +5,7 @@
 
 import * as assert from 'assert';
 import { type HttpRequest, type HttpResponseBinding } from '../../src/azureInvoke/models/httpSchema';
+import { prepareHttpRequest } from '../../src/azureInvoke/triggers/http/prepareHttpRequest';
 import { resolveRequestBindings, type HttpInvocationResult } from '../../src/azureInvoke/triggers/http/resolveRequestBindings';
 import { validateRequestTemplate } from '../../src/azureInvoke/triggers/http/validateRequestTemplate';
 import { request } from './azureInvokeTestUtils';
@@ -23,6 +24,7 @@ const templateErrorPatterns = {
     invalidJsonTemplate: /JSON with quoted placeholders/,
     variableInFieldName: /field values, not field names/,
     unnamedQueryParameter: /Enter a name for each query parameter/,
+    routePlaceholder: /Replace route placeholders/,
 };
 
 function template(overrides: Partial<HttpRequest> = {}): HttpRequest {
@@ -69,11 +71,11 @@ suite('Azure Invoke resolveRequestBindings', () => {
         assert.deepStrictEqual(input, original);
     });
 
-    test('reads the sent JSON, response header and status without parsing an empty response body', () => {
+    test('reads the sent JSON, response header (by any casing) and status without parsing an empty response body', () => {
         // An empty response body must not prevent bindings that read other parts of the result.
         const resolved = resolveRequestBindings(template({
             body: 'client={{clientId}}; account={{account}}; status={{status}}',
-            bindings: [binding('clientId', '/request/body/clientId'), binding('account', '/headers/x-account'), binding('status', '/status')],
+            bindings: [binding('clientId', '/request/body/clientId'), binding('account', '/headers/X-Account'), binding('status', '/status')],
         }), () => result('', '{"clientId":"abc"}'));
 
         assert.strictEqual(resolved.body, 'client=abc; account=primary; status=201');
@@ -151,11 +153,22 @@ suite('Azure Invoke validateRequestTemplate', () => {
         }));
     });
 
+    test('checks route placeholders on the template, so linked values may contain braces', () => {
+        const input = template({ url: `${url}/{{itemId}}`, bindings: [binding('itemId', '/body/id')] });
+        validateRequestTemplate(input);
+
+        const resolved = resolveRequestBindings(input, () => result('{"id":"{abc}"}'));
+        assert.strictEqual(resolved.url, `${url}/%7Babc%7D`);
+        assert.strictEqual(prepareHttpRequest(resolved).url.pathname, '/accounts/%7Babc%7D');
+    });
+
     const invalidTemplates: { label: string; overrides: Partial<HttpRequest>; error: RegExp }[] = [
         // Placeholder syntax and placement.
         { label: 'a variable in the host', overrides: { url: 'http://{{guid}}/accounts' }, error: invokeErrorPatterns.variableInUrlHost },
         { label: 'an undeclared variable', overrides: { body: 'Client: {{missing}}' }, error: templateErrorPatterns.undeclaredVariable },
         { label: 'a malformed variable', overrides: { body: 'Client: {{guid' }, error: templateErrorPatterns.malformedVariable },
+        // Send-time resolution rejects a stray '}}' too, so preflight must catch it before prerequisites run.
+        { label: 'a stray closing brace', overrides: { body: 'Client: {{guid}} }}' }, error: templateErrorPatterns.malformedVariable },
         { label: 'an unquoted JSON variable', overrides: { body: '{"id":{{guid}}}' }, error: templateErrorPatterns.invalidJsonTemplate },
         {
             label: 'plain text declared as JSON',
@@ -170,6 +183,11 @@ suite('Azure Invoke validateRequestTemplate', () => {
         { label: 'a body on GET', overrides: { method: 'GET', body: 'data' }, error: invokeErrorPatterns.bodyOnGetOrHead },
         { label: 'a body on HEAD', overrides: { method: 'HEAD', body: 'data' }, error: invokeErrorPatterns.bodyOnGetOrHead },
         { label: 'an unnamed query parameter', overrides: { query: [{ name: '', value: '{{guid}}' }] }, error: templateErrorPatterns.unnamedQueryParameter },
+
+        // Route syntax that Invoke does not fill in.
+        { label: 'a braced route placeholder', overrides: { url: `${url}/{id}` }, error: templateErrorPatterns.routePlaceholder },
+        { label: 'an encoded route placeholder', overrides: { url: `${url}/%7Bid%7D` }, error: templateErrorPatterns.routePlaceholder },
+        { label: 'a colon route placeholder', overrides: { url: `${url}/:id` }, error: templateErrorPatterns.routePlaceholder },
     ];
 
     for (const { label, overrides, error } of invalidTemplates) {
