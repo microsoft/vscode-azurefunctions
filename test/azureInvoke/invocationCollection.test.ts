@@ -10,6 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
+import { findCollectionExportCredential } from '../../src/azureInvoke/findCollectionExportCredential';
 import { InvocationRunState, type InvocationRunStatus } from '../../src/azureInvoke/invocationRunner/InvocationRunStatus';
 import { currentCollectionVersion } from '../../src/azureInvoke/models/collectionSchema';
 import { openCollectionFile } from '../../src/commands/azureInvoke/openCollection';
@@ -358,6 +359,11 @@ suite('Azure Invoke collection and tree', () => {
         } finally {
             await fs.remove(directory);
         }
+    });
+
+    test('detects JSON body credentials regardless of Content-Type', () => {
+        const textBody = request({ method: 'POST', headers: [{ name: 'Content-Type', value: 'text/plain' }], body: '{"password":"hunter2"}' });
+        assert.deepStrictEqual(findCollectionExportCredential([{ ...invocation(), request: textBody }]), { location: 'Body', invocationNumber: 1 });
     });
 
     test('exports credential bindings and generated test passwords without resolving them', async () => {
