@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createTestActionContext } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
 import * as fs from 'fs-extra';
 import * as path from 'path';
@@ -39,12 +38,12 @@ suite('Azure Invoke collection', () => {
                 return { status: 200, duration: 1, headers: [], body: '{}' };
             };
 
-            const lateRun = invoke.chainRunner.sendRequest(await createTestActionContext(), source, { saved: true });
+            const lateRun = invoke.chainRunner.sendRequest(source, { saved: true });
             invoke.chainRunner.clear();
             respond();
             await lateRun;
 
-            await assert.rejects(invoke.chainRunner.sendRequest(await createTestActionContext(), dependent, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+            await assert.rejects(invoke.chainRunner.sendRequest(dependent, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
         } finally {
             invoke.dispose();
         }
@@ -59,7 +58,7 @@ suite('Azure Invoke collection', () => {
         try {
             for (const invocations of [[invocation()], [source], [source, target]]) {
                 invoke.collection.replaceAll(invocations);
-                await invoke.chainRunner.sendRequest(await createTestActionContext(), invocations[0]);
+                await invoke.chainRunner.sendRequest(invocations[0]);
                 const serialized = serializeInvocationCollection(invoke.collection.list());
                 assert.deepStrictEqual(parseInvocationCollection(serialized), invocations);
                 assert.strictEqual(JSON.parse(serialized).version, currentCollectionVersion);
