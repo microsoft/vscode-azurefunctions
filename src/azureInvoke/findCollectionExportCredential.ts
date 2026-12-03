@@ -5,7 +5,7 @@
 
 import { localize } from '../localize';
 import { type HttpInvocation, type AzInvokeHttpRequest } from './models/httpSchema';
-import { exactPlaceholderPattern, shouldExpectJsonBody } from './triggers/http/requestTemplateRules';
+import { exactPlaceholderPattern } from './triggers/http/requestTemplateRules';
 
 const credentialFields = new Set([
     'apikey', 'authtoken', 'accesstoken', 'refreshtoken', 'idtoken', 'token',
@@ -84,10 +84,6 @@ function hasBodyCredential(request: AzInvokeHttpRequest): boolean {
             return true;
         }
     }
-    if (!shouldExpectJsonBody(request)) {
-        return false;
-    }
-
     let body: unknown;
     try {
         body = JSON.parse(request.body);
