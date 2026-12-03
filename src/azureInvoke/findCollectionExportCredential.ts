@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../localize';
-import { type HttpInvocation, type HttpRequest } from './models/httpSchema';
+import { type HttpInvocation, type AzInvokeHttpRequest } from './models/httpSchema';
 import { exactPlaceholderPattern, shouldExpectJsonBody } from './triggers/http/requestTemplateRules';
 
 const credentialFields = new Set([
@@ -34,7 +34,7 @@ export function findCollectionExportCredential(invocations: readonly HttpInvocat
 /**
  * Returns a fixed location label, never field names or values from the request.
  */
-function findCredentialLocation(request: HttpRequest): string | undefined {
+function findCredentialLocation(request: AzInvokeHttpRequest): string | undefined {
     if (request.headers.some(({ name, value }) => {
         const header = normalizeName(name);
         if (header === 'authorization' || header === 'proxyauthorization') {
@@ -76,7 +76,7 @@ function isLiteralCredential(value: unknown): boolean {
 /**
  * Checks named fields in JSON and URL-encoded forms without inspecting arbitrary text.
  */
-function hasBodyCredential(request: HttpRequest): boolean {
+function hasBodyCredential(request: AzInvokeHttpRequest): boolean {
     if (request.headers.some(({ name, value }) =>
         name.trim().toLowerCase() === 'content-type' &&
         value.split(';')[0].trim().toLowerCase() === 'application/x-www-form-urlencoded')) {

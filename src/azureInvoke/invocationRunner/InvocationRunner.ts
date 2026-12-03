@@ -7,7 +7,7 @@ import { isUserCancelledError, UserCancelledError, type IActionContext } from '@
 import * as vscode from 'vscode';
 import { localize } from '../../localize';
 import { requestUtils } from '../../utils/requestUtils';
-import { type HttpRequestStateMessage, type HttpResponse } from '../models/httpRunModel';
+import { type AzInvokeHttpRunMessage, type AzInvokeHttpResponse } from '../models/httpRunModel';
 import { sendHttpRequest } from '../triggers/http/sendHttpRequest';
 
 /**
@@ -21,13 +21,13 @@ export class InvocationRunner implements vscode.Disposable {
     private disposed = false;
 
     /** Start message of the latest attempt. Cleared when a request is blocked before starting. */
-    private started: HttpRequestStateMessage | undefined;
+    private started: AzInvokeHttpRunMessage | undefined;
     /** Response or error message of the latest attempt. Cleared when a new attempt starts. */
-    private result: HttpRequestStateMessage | undefined;
+    private result: AzInvokeHttpRunMessage | undefined;
     /** Numbers each message. The editor view ignores any message not newer than the last one it applied, so a replayed message can never replace a newer one. */
     private sequence = 0;
 
-    private readonly changeEmitter = new vscode.EventEmitter<HttpRequestStateMessage>();
+    private readonly changeEmitter = new vscode.EventEmitter<AzInvokeHttpRunMessage>();
     public readonly onDidChange = this.changeEmitter.event;
 
     public get running(): boolean {
@@ -37,7 +37,7 @@ export class InvocationRunner implements vscode.Disposable {
     /**
      * The latest attempt's start and result messages, so something that starts listening mid-run can catch up.
      */
-    public get messages(): HttpRequestStateMessage[] {
+    public get messages(): AzInvokeHttpRunMessage[] {
         return [this.started, this.result].filter(message => message !== undefined);
     }
 
@@ -62,7 +62,7 @@ export class InvocationRunner implements vscode.Disposable {
      * The input is checked just before sending, so callers can pass data whose shape hasn't been checked yet.
      * Publishes a start message, then a response or error message, and rethrows errors after publishing them.
      */
-    public async sendRequest(context: IActionContext, request: unknown, options: SendRequestOptions = {}): Promise<HttpResponse> {
+    public async sendRequest(context: IActionContext, request: unknown, options: SendRequestOptions = {}): Promise<AzInvokeHttpResponse> {
         // One request at a time per invocation, and none after disposal.
         if (this.disposed) {
             throw new Error(localize('azureInvoke.requestClosed', 'This invocation is no longer available. Reopen it and try again.'));
