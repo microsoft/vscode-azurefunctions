@@ -3,9 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createPipelineRequest } from '@azure/core-rest-pipeline';
-import { createGenericClient } from '@microsoft/vscode-azext-azureutils';
-import { UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { createDefaultHttpClient, createEmptyPipeline, createPipelineRequest } from '@azure/core-rest-pipeline';
+import { UserCancelledError } from '@microsoft/vscode-azext-utils';
 import { isIPv4 } from 'net';
 import { localize } from '../../../localize';
 import { type AzInvokeHttpResponse } from '../../models/httpRunModel';
@@ -58,7 +57,6 @@ function getRequestError(error: unknown, cancelled: boolean, timedOut: boolean):
  * Sends a loopback request and returns its response body as UTF-8 text.
  */
 export async function sendHttpRequest(
-    context: IActionContext,
     request: unknown,
     abortSignal: AbortSignal,
     timeout: number | undefined,
@@ -74,11 +72,16 @@ export async function sendHttpRequest(
     const signal = AbortSignal.any([abortSignal, timeoutAbort.signal]);
 
     try {
-        // Retries can repeat side effects, and redirects can leave loopback.
-        const client = await createGenericClient(context, undefined, {
-            retryOptions: { maxRetries: 0 },
-            redirectOptions: { maxRetries: 0 },
-        });
+        /*
+         * Send through an empty pipeline, not `createGenericClient`. Its default policies would:
+         * - route loopback traffic, function keys included, through HTTP(S)_PROXY
+         *   (NO_PROXY=localhost does not cover 127.0.0.1 or [::1]);
+         * - overwrite Accept-Language and User-Agent, and add x-ms-*-request-id and Accept-Encoding headers;
+         * - retry (repeating side effects) and follow redirects (which can leave loopback).
+         * The Node client still decodes gzip and deflate responses on its own.
+         * Revisit when remote endpoints are supported.
+         */
+        const pipeline = createEmptyPipeline();
 
         const pipelineRequest = createPipelineRequest({
             url: url.toString(),
@@ -91,7 +94,7 @@ export async function sendHttpRequest(
             // The SDK treats Infinity as every status code, so we can cap even error bodies.
             streamResponseStatusCodes: new Set([Number.POSITIVE_INFINITY]),
         });
-        const response = await client.sendRequest(pipelineRequest);
+        const response = await pipeline.sendRequest(createDefaultHttpClient(), pipelineRequest);
 
         const chunks: Buffer[] = [];
         let bodyBytes = 0;
