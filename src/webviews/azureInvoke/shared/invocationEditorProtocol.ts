@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type HttpRequest } from '../../../azureInvoke/models/httpSchema';
+import { type AzInvokeHttpRequest } from '../../../azureInvoke/models/httpSchema';
 
 /*
  * The contract between an invocation editor tab (InvocationEditor, in the extension) and its webview
@@ -18,7 +18,7 @@ export type HttpRequestMessage =
     // The webview is listening.
     | { command: 'ready' }
     // Save the form's current request. The extension replies with `requestSaved` or `saveError`.
-    | { command: 'saveRequest'; request: HttpRequest }
+    | { command: 'saveRequest'; request: AzInvokeHttpRequest }
     // Ask the extension to prompt for a new name. It replies with `renamed`.
     | { command: 'renameRequest' };
 
@@ -48,7 +48,7 @@ export interface HttpRequestViewConfiguration {
     /**
      * Request the form starts with.
      */
-    request: HttpRequest;
+    request: AzInvokeHttpRequest;
     /**
      * Whether the initial form matches an invocation already in the session collection. A new draft starts unsaved.
      */

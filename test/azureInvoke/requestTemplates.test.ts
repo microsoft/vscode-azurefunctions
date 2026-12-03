@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
-import { type HttpRequest, type HttpResponseBinding } from '../../src/azureInvoke/models/httpSchema';
+import { type AzInvokeHttpRequest, type AzInvokeHttpRequestBinding } from '../../src/azureInvoke/models/httpSchema';
 import { prepareHttpRequest } from '../../src/azureInvoke/triggers/http/prepareHttpRequest';
 import { resolveRequestBindings, type HttpInvocationResult } from '../../src/azureInvoke/triggers/http/resolveRequestBindings';
 import { validateRequestTemplate } from '../../src/azureInvoke/triggers/http/validateRequestTemplate';
@@ -27,11 +27,11 @@ const templateErrorPatterns = {
     routePlaceholder: /Replace route placeholders/,
 };
 
-function template(overrides: Partial<HttpRequest> = {}): HttpRequest {
+function template(overrides: Partial<AzInvokeHttpRequest> = {}): AzInvokeHttpRequest {
     return request({ method: 'POST', url, ...overrides });
 }
 
-function binding(name: string, pointer: string): HttpResponseBinding {
+function binding(name: string, pointer: string): AzInvokeHttpRequestBinding {
     return { sourceId, name, pointer };
 }
 
@@ -162,7 +162,7 @@ suite('Azure Invoke validateRequestTemplate', () => {
         assert.strictEqual(prepareHttpRequest(resolved).url.pathname, '/accounts/%7Babc%7D');
     });
 
-    const invalidTemplates: { label: string; overrides: Partial<HttpRequest>; error: RegExp }[] = [
+    const invalidTemplates: { label: string; overrides: Partial<AzInvokeHttpRequest>; error: RegExp }[] = [
         // Placeholder syntax and placement.
         { label: 'a variable in the host', overrides: { url: 'http://{{guid}}/accounts' }, error: invokeErrorPatterns.variableInUrlHost },
         { label: 'an undeclared variable', overrides: { body: 'Client: {{missing}}' }, error: templateErrorPatterns.undeclaredVariable },
