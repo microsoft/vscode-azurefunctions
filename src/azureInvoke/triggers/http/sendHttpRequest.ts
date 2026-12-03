@@ -8,7 +8,7 @@ import { createGenericClient } from '@microsoft/vscode-azext-azureutils';
 import { UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import { isIPv4 } from 'net';
 import { localize } from '../../../localize';
-import { type HttpResponse } from '../../models/httpRunModel';
+import { type AzInvokeHttpResponse } from '../../models/httpRunModel';
 import { type AzInvokeHttpRequest } from '../../models/httpSchema';
 import { prepareHttpRequest } from './prepareHttpRequest';
 
@@ -62,7 +62,7 @@ export async function sendHttpRequest(
     request: unknown,
     abortSignal: AbortSignal,
     timeout: number | undefined,
-): Promise<HttpResponse> {
+): Promise<AzInvokeHttpResponse> {
     const { input, url, headers } = prepareHttpRequest(request);
     assertLoopbackUrl(url);
 

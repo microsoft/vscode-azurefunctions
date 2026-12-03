@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../localize';
-import { type HttpHeaderOrQueryParameter, type AzInvokeHttpRequest } from '../../models/httpSchema';
+import { type AzInvokeHttpFieldRow, type AzInvokeHttpRequest } from '../../models/httpSchema';
 import { prepareHttpRequest, validateRequestMethodAndBody } from './prepareHttpRequest';
 import { assertWellFormedPlaceholders, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
 
@@ -36,7 +36,7 @@ export function validateRequestTemplate(request: AzInvokeHttpRequest): void {
     };
 
     // Copies one header or query row, replacing placeholders in its value only when enabled.
-    const prepareParamForValidation = (param: HttpHeaderOrQueryParameter): HttpHeaderOrQueryParameter => {
+    const prepareParamForValidation = (param: AzInvokeHttpFieldRow): AzInvokeHttpFieldRow => {
         // Disabled rows are not sent, so their placeholders do not need to resolve.
         if (param.enabled === false) {
             return { ...param };

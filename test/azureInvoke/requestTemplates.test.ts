@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
-import { type AzInvokeHttpRequest, type HttpResponseBinding } from '../../src/azureInvoke/models/httpSchema';
+import { type AzInvokeHttpRequest, type AzInvokeHttpResultBinding } from '../../src/azureInvoke/models/httpSchema';
 import { prepareHttpRequest } from '../../src/azureInvoke/triggers/http/prepareHttpRequest';
 import { resolveRequestBindings, type HttpInvocationResult } from '../../src/azureInvoke/triggers/http/resolveRequestBindings';
 import { validateRequestTemplate } from '../../src/azureInvoke/triggers/http/validateRequestTemplate';
@@ -31,7 +31,7 @@ function template(overrides: Partial<AzInvokeHttpRequest> = {}): AzInvokeHttpReq
     return request({ method: 'POST', url, ...overrides });
 }
 
-function binding(name: string, pointer: string): HttpResponseBinding {
+function binding(name: string, pointer: string): AzInvokeHttpResultBinding {
     return { sourceId, name, pointer };
 }
 
