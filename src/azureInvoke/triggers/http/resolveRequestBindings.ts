@@ -6,7 +6,7 @@
 import { randomUUID } from 'crypto';
 import { localize } from '../../../localize';
 import { type AzInvokeHttpResponse } from '../../models/httpRunModel';
-import { type AzInvokeHttpFieldRow, type AzInvokeHttpRequest, type AzInvokeHttpResultBinding } from '../../models/httpSchema';
+import { type AzInvokeHttpFieldRow, type AzInvokeHttpRequest, type AzInvokeHttpRequestBinding } from '../../models/httpSchema';
 import { assertWellFormedPlaceholders, exactPlaceholderPattern, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
 
 export interface HttpInvocationResult {
@@ -67,7 +67,7 @@ export function resolveRequestBindings(requestTemplate: AzInvokeHttpRequest, get
  * `{ sourceId: 'create-account', pointer: '/body/active', name: 'isActive' }` adds `isActive -> true`.
  * The keys are the names inside `{{accountId}}` and `{{isActive}}`, not the original JSON field names.
  */
-function collectBindingValues(bindings: AzInvokeHttpResultBinding[], getResult: (id: string) => HttpInvocationResult): Map<string, unknown> {
+function collectBindingValues(bindings: AzInvokeHttpRequestBinding[], getResult: (id: string) => HttpInvocationResult): Map<string, unknown> {
     const bindingsMap = new Map<string, unknown>();
 
     // Both example bindings share one `source`: the sent request, its response, and any bodies

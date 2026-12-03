@@ -37,7 +37,7 @@ const responseBindingNamePattern = new RegExp(`^${bindingNamePattern}$`);
 /**
  * Whether `value` can name a binding. `guid` is reserved for the generated UUID placeholder.
  */
-export function isResultBindingName(value: string): boolean {
+export function isRequestBindingName(value: string): boolean {
     return value !== 'guid' && responseBindingNamePattern.test(value);
 }
 
@@ -66,9 +66,9 @@ export const azInvokeHttpFieldRowSchemaV1 = z.object({
 /**
  * Version 1 of a binding, which fills `{{name}}` from another invocation's result.
  */
-export const azInvokeHttpResultBindingSchemaV1 = z.object({
+export const azInvokeHttpRequestBindingSchemaV1 = z.object({
     /** Alias used inside `{{name}}` in the dependent request. */
-    name: z.string().check(z.refine(isResultBindingName)),
+    name: z.string().check(z.refine(isRequestBindingName)),
     /** ID of the saved invocation whose successful run supplies the value. */
     sourceId: invocationIdSchemaV1,
     /** Path into that run's request or response, such as `/body/items/0/id`. */
@@ -85,7 +85,7 @@ export const azInvokeHttpRequestSchemaV1 = z.object({
     headers: z.array(azInvokeHttpFieldRowSchemaV1).check(z.maxLength(maxHttpEntries)),
     body: z.string(),
     /** Each binding makes its `sourceId` a prerequisite without a separate `dependsOn` entry. */
-    bindings: z.optional(z.array(azInvokeHttpResultBindingSchemaV1).check(
+    bindings: z.optional(z.array(azInvokeHttpRequestBindingSchemaV1).check(
         z.maxLength(maxHttpDependencies),
         z.refine(bindings => hasNoDuplicates(bindings.map(binding => binding.name))),
     )),
