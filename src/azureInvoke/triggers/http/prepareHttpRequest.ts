@@ -39,11 +39,9 @@ export function prepareHttpRequest(input: unknown) {
         throw new Error(localize('azureInvoke.invalidProtocol', 'Use an HTTP or HTTPS URL without embedded credentials. Add authentication in Headers.'));
     }
 
-    // Reject unresolved route placeholders: raw or percent-encoded braces such as {id} or %7Bid%7D,
-    // or a whole colon-prefixed segment such as /:id.
-    if (/(?:\{|%7b)[^/]*(?:\}|%7d)|\/:[a-z_][\w-]*(?=\/|$)/i.test(url.pathname)) {
-        throw new Error(localize('azureInvoke.fillRouteValues', 'Replace route placeholders like {0} or {1} with a value, such as {2}, or use an Invoke variable like {3}.', '{id}', ':id', '123', '{{id}}'));
-    }
+    // Don't add the route-placeholder check (assertNoRoutePlaceholders) here. By the time a request is sent,
+    // linked values are filled in and may contain braces: `/api/items/{{itemId}}` with itemId `{abc}` is sent as
+    // `/api/items/%7Babc%7D`, which would look like an unfilled `{id}`. validateRequestTemplate checks the template instead.
 
     // Skip disabled and blank rows. A value needs a name, and repeated names are appended, not replaced.
     for (const entry of input.query) {
@@ -72,7 +70,9 @@ export function prepareHttpRequest(input: unknown) {
         } catch {
             throw new Error(localize('azureInvoke.invalidHeader', 'Enter valid HTTP header names and values.'));
         }
-        headers.set(name, headers.has(name) ? `${headers.get(name)}, ${entry.value}` : entry.value);
+        // Repeated headers combine with ', ', except Cookie, whose pairs are separated by '; ' (RFC 6265).
+        const separator = name.toLowerCase() === 'cookie' ? '; ' : ', ';
+        headers.set(name, headers.has(name) ? `${headers.get(name)}${separator}${entry.value}` : entry.value);
     }
 
     return { input, url, headers };
