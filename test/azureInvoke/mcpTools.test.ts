@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createTestActionContext, isUserCancelledError } from '@microsoft/vscode-azext-utils';
+import { isUserCancelledError } from '@microsoft/vscode-azext-utils';
 import { McpTool, registerMcpTool } from '@microsoft/vscode-inproc-mcp/mcp';
 import { startInProcHttpServer } from '@microsoft/vscode-inproc-mcp/vscode';
 import * as assert from 'assert';
@@ -190,7 +190,7 @@ suite('Azure Invoke MCP tools', () => {
             invoke.collection.save(slow);
             const abort = new AbortController();
             const started = new Promise<void>(resolve => testServer.server.once('request', () => resolve()));
-            const running = invoke.chainRunner.sendRequest(await createTestActionContext(), slow, { signal: abort.signal, saved: true });
+            const running = invoke.chainRunner.sendRequest(slow, { signal: abort.signal, saved: true });
             await started;
             assert.strictEqual(invoke.chainRunner.getStatus(slow.id)?.state, 'running');
             abort.abort();
@@ -306,7 +306,7 @@ suite('Azure Invoke MCP tools', () => {
         const body = 'private-response-' + '\u03c0'.repeat(40 * 1024);
         const headers = [{ name: 'Content-Type', value: 'text/plain' }];
         const before = testServer.receivedRequests;
-        invoke.chainRunner.sendRequest = async (_context, input) => {
+        invoke.chainRunner.sendRequest = async (input) => {
             assert.deepStrictEqual(input.request, invoke.collection.get(saved.id)?.request);
             return {
                 status: 200, duration: 17, body,

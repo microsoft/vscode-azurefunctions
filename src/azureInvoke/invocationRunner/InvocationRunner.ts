@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { isUserCancelledError, UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { isUserCancelledError, UserCancelledError } from '@microsoft/vscode-azext-utils';
 import * as vscode from 'vscode';
 import { localize } from '../../localize';
 import { requestUtils } from '../../utils/requestUtils';
@@ -62,7 +62,7 @@ export class InvocationRunner implements vscode.Disposable {
      * The input is checked just before sending, so callers can pass data whose shape hasn't been checked yet.
      * Publishes a start message, then a response or error message, and rethrows errors after publishing them.
      */
-    public async sendRequest(context: IActionContext, request: unknown, options: SendRequestOptions = {}): Promise<AzInvokeHttpResponse> {
+    public async sendRequest(request: unknown, options: SendRequestOptions = {}): Promise<AzInvokeHttpResponse> {
         // One request at a time per invocation, and none after disposal.
         if (this.disposed) {
             throw new Error(localize('azureInvoke.requestClosed', 'This invocation is no longer available. Reopen it and try again.'));
@@ -88,7 +88,7 @@ export class InvocationRunner implements vscode.Disposable {
                 throw new UserCancelledError('azureInvoke.request');
             }
 
-            const response = await sendHttpRequest(context, input, signal, requestUtils.getRequestTimeoutMS());
+            const response = await sendHttpRequest(input, signal, requestUtils.getRequestTimeoutMS());
             this.result = { command: 'response', response, sequence: ++this.sequence };
             this.changeEmitter.fire(this.result);
             return response;

@@ -72,7 +72,7 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
      * Sends `request` through the chain runner when the tab is managed, or through the tab's own runner otherwise.
      * Throws if the tab is closed or `request` isn't a valid HTTP request.
      */
-    public async sendRequest(context: IActionContext, request: unknown, options: InvocationRunOptions = {}): Promise<AzInvokeHttpResponse> {
+    public async sendRequest(request: unknown, options: InvocationRunOptions = {}): Promise<AzInvokeHttpResponse> {
         if (this.isDisposed) {
             throw new Error(localize('azureInvoke.editorClosed', 'The invocation editor is closed. Reopen the invocation and try again.'));
         }
@@ -80,7 +80,7 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
             throw new Error(localize('azureInvoke.invalidMessage', 'Invalid Azure Invoke request.'));
         }
 
-        return this.execution.execute ? await this.execution.execute(context, request, options) : await this.runner.sendRequest(context, request, options);
+        return this.execution.execute ? await this.execution.execute(request, options) : await this.runner.sendRequest(request, options);
     }
 
     /**
@@ -120,7 +120,7 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
                 case 'abortRequest':
                     return this.runner.cancel();
                 case 'sendRequest':
-                    return await this.onSendRequest(context, message);
+                    return await this.onSendRequest(message);
                 case 'saveRequest':
                     return await this.onSaveRequest(message);
                 case 'renameRequest':
@@ -149,14 +149,14 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
     /**
      * Sends the form's request. Reports errors the runner didn't already report.
      */
-    private async onSendRequest(context: IActionContext, message: unknown): Promise<void> {
+    private async onSendRequest(message: unknown): Promise<void> {
         const request = message && typeof message === 'object' && 'request' in message ? message.request : undefined;
         const runDependencies = !!message && typeof message === 'object' && 'runDependencies' in message && message.runDependencies === true;
 
         // Remember the runner's last message, to tell later whether this attempt ever reached the runner.
         const previous = this.runner.messages.at(-1);
         try {
-            await this.sendRequest(context, request, { runDependencies });
+            await this.sendRequest(request, { runDependencies });
         } catch (error) {
             // The runner already reported failures that happened after the request started.
             // If nothing new was published, the send failed before that, so report it here.
@@ -254,5 +254,5 @@ interface HttpRequestExecution {
     /**
      * Sends the form's request through the chain runner. If omitted, the tab's own runner sends it.
      */
-    execute?: (context: IActionContext, request: AzInvokeHttpRequest, options: InvocationRunOptions) => Promise<AzInvokeHttpResponse>;
+    execute?: (request: AzInvokeHttpRequest, options: InvocationRunOptions) => Promise<AzInvokeHttpResponse>;
 }

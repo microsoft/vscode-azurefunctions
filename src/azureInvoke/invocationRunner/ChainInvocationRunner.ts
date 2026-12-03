@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { isUserCancelledError, UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { isUserCancelledError, UserCancelledError } from '@microsoft/vscode-azext-utils';
 import * as vscode from 'vscode';
 import { localize } from '../../localize';
 import { copyInvocation, planInvocationChain } from '../httpInvocation';
@@ -64,7 +64,7 @@ export class ChainInvocationRunner implements vscode.Disposable {
      * Sends `invocation` as given and returns its response. With `runDependencies`, first sends any
      * prerequisites from the collection; otherwise reuses their current results.
      */
-    public async sendRequest(context: IActionContext, invocation: HttpInvocation, options: InvocationRunOptions = {}): Promise<AzInvokeHttpResponse> {
+    public async sendRequest(invocation: HttpInvocation, options: InvocationRunOptions = {}): Promise<AzInvokeHttpResponse> {
         const state = this.state;
 
         // The target is being rerun, so its previous output must not feed dependents, even if this attempt fails early.
@@ -105,7 +105,7 @@ export class ChainInvocationRunner implements vscode.Disposable {
             let inputs = new Map<string, RunOutput>();
             let resolvedRequest = item.request;
 
-            const response = await this.getRunner(state, item.id).sendRequest(context, item.request, {
+            const response = await this.getRunner(state, item.id).sendRequest(item.request, {
                 signal,
                 // Only the target comes from the caller. Prerequisites always come from the collection.
                 saved: item.id === invocation.id ? options.saved : true,

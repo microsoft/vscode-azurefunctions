@@ -53,7 +53,7 @@ export function runHttpInvocationTool(collection: InvocationCollection, chainRun
 
                 const includeResponseContent = chainRunner.canShareResponseWithCopilot(invocation);
                 const runDependencies = input.runDependencies ?? true;
-                const response = await chainRunner.sendRequest(context, invocation, { signal: extras?.signal, saved: true, runDependencies });
+                const response = await chainRunner.sendRequest(invocation, { signal: extras?.signal, saved: true, runDependencies });
                 const reusedPrerequisiteIds = runDependencies ? [] : getRequestDependencies(invocation.request);
                 return {
                     ...buildHttpInvocationToolResult(response, includeResponseContent),
