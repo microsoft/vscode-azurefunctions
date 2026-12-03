@@ -6,7 +6,7 @@
 import * as z from 'zod/mini';
 import { localize } from '../../../localize';
 import { invocationIdSchema, invocationNameSchema, isValidInvocationName } from '../../../azureInvoke/models/collectionSchema';
-import { httpHeaderOrQueryParameterSchema, httpMethods, httpResponseBindingSchema, maxHttpDependencies, maxHttpEntries, maxRequestBodyBytes } from '../../../azureInvoke/models/httpSchema';
+import { azInvokeHttpFieldRowSchema, httpMethods, azInvokeHttpRequestBindingSchema, maxHttpDependencies, maxHttpEntries, maxRequestBodyBytes } from '../../../azureInvoke/models/httpSchema';
 
 // Built from the saved schema in models/httpSchema.ts. Only the differences for AI input are defined here:
 // a shorter name, a URL that must parse without credentials, and optional fields that get defaults.
@@ -32,14 +32,14 @@ export const httpInvocationInputSchema = z.object({
         return !url.username && !url.password;
     }, { error: localize('azureInvoke.invalidProtocol', 'Use an HTTP or HTTPS URL without embedded credentials. Add authentication in Headers.') })),
     method: z.optional(z.enum(httpMethods)),
-    headers: z.optional(z.array(httpHeaderOrQueryParameterSchema).check(z.maxLength(maxHttpEntries))),
-    query: z.optional(z.array(httpHeaderOrQueryParameterSchema).check(z.maxLength(maxHttpEntries))),
+    headers: z.optional(z.array(azInvokeHttpFieldRowSchema).check(z.maxLength(maxHttpEntries))),
+    query: z.optional(z.array(azInvokeHttpFieldRowSchema).check(z.maxLength(maxHttpEntries))),
     // Measured in UTF-8 bytes, like the collection and transport checks, not in characters.
     body: z.optional(z.string().check(z.refine(body => Buffer.byteLength(body) <= maxRequestBodyBytes, {
         error: localize('azureInvoke.requestTooLarge', 'Request bodies must not exceed {0} MB.', maxRequestBodyBytes / (1024 * 1024)),
     }))),
     dependsOn: z.optional(z.array(invocationIdSchema).check(z.maxLength(maxHttpDependencies))),
-    bindings: z.optional(z.array(httpResponseBindingSchema).check(z.maxLength(maxHttpDependencies))),
+    bindings: z.optional(z.array(azInvokeHttpRequestBindingSchema).check(z.maxLength(maxHttpDependencies))),
 });
 
 export const httpInvocationResponseSchema = z.object({

@@ -5,14 +5,14 @@
 
 import { randomUUID } from 'crypto';
 import { localize } from '../../../localize';
-import { type HttpResponse } from '../../models/httpRunModel';
-import { type HttpHeaderOrQueryParameter, type HttpRequest, type HttpResponseBinding } from '../../models/httpSchema';
+import { type AzInvokeHttpResponse } from '../../models/httpRunModel';
+import { type AzInvokeHttpFieldRow, type AzInvokeHttpRequest, type AzInvokeHttpRequestBinding } from '../../models/httpSchema';
 import { assertWellFormedPlaceholders, exactPlaceholderPattern, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
 
 export interface HttpInvocationResult {
     /** The sent request, with its placeholders resolved. */
-    request: HttpRequest;
-    response: HttpResponse;
+    request: AzInvokeHttpRequest;
+    response: AzInvokeHttpResponse;
 }
 
 type GetPlaceholderValue = (name: string) => unknown;
@@ -35,7 +35,7 @@ interface CachedInvocationResult {
  * Each binding maps a selector such as `/body/id` to a placeholder name such as `accountId`.
  * Returns a fresh HTTP request with substitutions applied and chain metadata omitted.
  */
-export function resolveRequestBindings(requestTemplate: HttpRequest, getResult: (id: string) => HttpInvocationResult): HttpRequest {
+export function resolveRequestBindings(requestTemplate: AzInvokeHttpRequest, getResult: (id: string) => HttpInvocationResult): AzInvokeHttpRequest {
     const bindingsMap = collectBindingValues(requestTemplate.bindings ?? [], getResult);
     const getPlaceholderValue = (name: string): unknown => {
         // Generate the UUID only if used, and reuse it for every {{guid}} in this request.
@@ -67,7 +67,7 @@ export function resolveRequestBindings(requestTemplate: HttpRequest, getResult: 
  * `{ sourceId: 'create-account', pointer: '/body/active', name: 'isActive' }` adds `isActive -> true`.
  * The keys are the names inside `{{accountId}}` and `{{isActive}}`, not the original JSON field names.
  */
-function collectBindingValues(bindings: HttpResponseBinding[], getResult: (id: string) => HttpInvocationResult): Map<string, unknown> {
+function collectBindingValues(bindings: AzInvokeHttpRequestBinding[], getResult: (id: string) => HttpInvocationResult): Map<string, unknown> {
     const bindingsMap = new Map<string, unknown>();
 
     // Both example bindings share one `source`: the sent request, its response, and any bodies
@@ -179,7 +179,7 @@ function resolveRequestUrl(urlTemplate: string, getPlaceholderValue: GetPlacehol
 /**
  * Takes the body as stored in the template and returns the text to send on the wire.
  */
-function resolveRequestBody(requestTemplate: HttpRequest, getPlaceholderValue: GetPlaceholderValue): string {
+function resolveRequestBody(requestTemplate: AzInvokeHttpRequest, getPlaceholderValue: GetPlaceholderValue): string {
     const { body } = requestTemplate;
     if (!body.includes('{{')) {
         return body;
@@ -245,7 +245,7 @@ function resolveJsonValue(value: unknown, getPlaceholderValue: GetPlaceholderVal
     return value;
 }
 
-function resolveParameterValue(parameter: HttpHeaderOrQueryParameter, getPlaceholderValue: GetPlaceholderValue): HttpHeaderOrQueryParameter {
+function resolveParameterValue(parameter: AzInvokeHttpFieldRow, getPlaceholderValue: GetPlaceholderValue): AzInvokeHttpFieldRow {
     // Keep unchecked rows as-is because transport won't send them.
     if (parameter.enabled === false) {
         return { ...parameter };

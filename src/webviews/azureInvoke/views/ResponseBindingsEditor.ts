@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { getRequestDependencies, maxHttpDependencies, type HttpRequest } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies, maxHttpDependencies, type AzInvokeHttpRequest } from '../../../azureInvoke/models/httpSchema';
 import { type DependencyLabels, type InvocationSource } from '../shared/invocationEditorProtocol';
 import { RequestPicker } from './RequestPicker';
 
@@ -38,7 +38,7 @@ export class ResponseBindingsEditor {
     private dragged: RequestGroup | undefined;
 
     public constructor(
-        request: HttpRequest,
+        request: AzInvokeHttpRequest,
         sources: InvocationSource[],
         private readonly labels: DependencyLabels,
         private readonly onChange: () => void,
@@ -60,7 +60,7 @@ export class ResponseBindingsEditor {
     }
 
     /** Converts form controls back to saved definitions, leaving empty lists absent. */
-    public read(): Pick<HttpRequest, 'bindings' | 'dependsOn'> {
+    public read(): Pick<AzInvokeHttpRequest, 'bindings' | 'dependsOn'> {
         const bindings = this.groups.flatMap(group => group.rows.map(row => ({ name: row.name.value, sourceId: group.id, pointer: row.pointer.value })));
         const dependsOn = this.groups.map(group => group.id);
         return {
@@ -69,7 +69,7 @@ export class ResponseBindingsEditor {
         };
     }
 
-    public set(request: HttpRequest): void {
+    public set(request: AzInvokeHttpRequest): void {
         this.groups.length = 0;
         this.list.replaceChildren();
         for (const id of getRequestDependencies(request)) {

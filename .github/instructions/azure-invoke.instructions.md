@@ -101,7 +101,7 @@ The saved format is defined once, in `src/azureInvoke/models/`. Import from ther
 Code outside `models/` imports only from the current files. The one exception is `collectionFile.ts`, which reads every version it supports, so it imports each versioned schema it accepts.
 
 - `collectionSchema.ts`: the file's outer `{ version, invocations }` object and the fields every invocation shares (`id`, `name`, `group`).
-- `httpSchema.ts`: the HTTP invocation and request, and named limits such as `maxRequestBodyBytes`. `HttpInvocation`, `HttpRequest`, and the other saved types are inferred from it. `isHttpInvocation` and `isHttpRequest` check against it, and the MCP tool input schemas in `src/chat/tools/azureInvoke/invocationSchemas.ts` are built from its parts.
+- `httpSchema.ts`: the HTTP invocation and request, and named limits such as `maxRequestBodyBytes`. `HttpInvocation`, `AzInvokeHttpRequest`, and the other saved types are inferred from it. `isHttpInvocation` and `isAzInvokeHttpRequest` check against it, and the MCP tool input schemas in `src/chat/tools/azureInvoke/invocationSchemas.ts` are built from its parts.
 
 ### How versions are managed
 
@@ -155,7 +155,7 @@ Keep the required part of the interface small: copy, dependencies, execute, and 
 - Models and guards stay in `models/` and stay browser-safe. The trigger class runs requests, so it lives in `triggers/<kind>/`, and the webview bundle never imports it.
 - Editors stay on the webview side. The trigger class is core logic only, and `src/azureInvoke` still never imports `webviews`.
 - Invocations need a `trigger` field and their own schema version. See [Collection file versioning](#collection-file-versioning).
-- Run messages and statuses are HTTP-shaped (`HttpRequestStateMessage`, `statusCode`, `duration`). They need a shared envelope that carries a trigger-specific result or summary.
+- Run messages and statuses are HTTP-shaped (`AzInvokeHttpRunMessage`, `statusCode`, `duration`). They need a shared envelope that carries a trigger-specific result or summary.
 - Bindings read HTTP results (`/body`, `/headers`, `/status`). Decide whether a binding can read another trigger's output, which needs a shared output shape or per-trigger selectors, or whether bindings stay within one trigger kind. This is the largest open question.
 
 ### Required before a new trigger ships

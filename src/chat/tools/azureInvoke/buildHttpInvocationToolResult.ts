@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { StringDecoder } from 'string_decoder';
-import { type HttpResponse } from '../../../azureInvoke/models/httpRunModel';
+import { type AzInvokeHttpResponse } from '../../../azureInvoke/models/httpRunModel';
 
 const allowedToolResponseHeaders = new Set([
     'allow', 'cache-control', 'content-encoding', 'content-language', 'content-length',
@@ -14,7 +14,7 @@ const allowedToolResponseHeaders = new Set([
 /**
  * Always returns status and duration. When content is included, filters headers by name and optionally caps the UTF-8 body by byte count without redacting it.
  */
-export function buildHttpInvocationToolResult(response: HttpResponse, includeResponseContent: boolean, bodyLimitBytes?: number) {
+export function buildHttpInvocationToolResult(response: AzInvokeHttpResponse, includeResponseContent: boolean, bodyLimitBytes?: number) {
     return {
         status: response.status,
         duration: response.duration,

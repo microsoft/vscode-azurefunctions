@@ -11,7 +11,7 @@ import { gzipSync } from 'zlib';
 import * as z from 'zod/mini';
 import { InvocationCollection } from '../../src/azureInvoke/InvocationCollection';
 import { ChainInvocationRunner } from '../../src/azureInvoke/invocationRunner/ChainInvocationRunner';
-import { type HttpInvocation, type HttpRequest } from '../../src/azureInvoke/models/httpSchema';
+import { type HttpInvocation, type AzInvokeHttpRequest } from '../../src/azureInvoke/models/httpSchema';
 import { AzureInvokeTreeDataProvider } from '../../src/tree/azureInvoke/AzureInvokeTreeDataProvider';
 import { InvocationItem } from '../../src/tree/azureInvoke/InvocationItem';
 import { InvocationEditorManager } from '../../src/webviews/azureInvoke/extension/InvocationEditorManager';
@@ -132,7 +132,7 @@ export function useInvokeTestServer(): void {
     });
 }
 
-export function request(overrides: Partial<HttpRequest> = {}): HttpRequest {
+export function request(overrides: Partial<AzInvokeHttpRequest> = {}): AzInvokeHttpRequest {
     return { method: 'GET', url: `${testServer.baseUrl}/echo`, headers: [], query: [], body: '', ...overrides };
 }
 
