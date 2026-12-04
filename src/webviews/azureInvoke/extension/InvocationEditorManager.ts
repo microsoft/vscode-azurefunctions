@@ -4,13 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { type ChainInvocationRunner } from '../../../azureInvoke/invocationRunner/ChainInvocationRunner';
 import { type InvocationCollection } from '../../../azureInvoke/InvocationCollection';
 import { type HttpInvocation } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { InvocationEditor } from './InvocationEditor';
 
 /**
  * The open invocation editor tabs, at most one per invocation.
- * Wires each tab's Save to the collection.
+ * Wires each tab's Save to the collection and Send to the chain runner.
  */
 export class InvocationEditorManager implements vscode.Disposable {
     /** Open tabs by invocation ID. */
@@ -19,6 +20,7 @@ export class InvocationEditorManager implements vscode.Disposable {
     public constructor(
         private readonly context: vscode.ExtensionContext,
         private readonly collection: InvocationCollection,
+        private readonly chainRunner: ChainInvocationRunner,
     ) { }
 
     /**
@@ -39,10 +41,20 @@ export class InvocationEditorManager implements vscode.Disposable {
             return existing;
         }
 
-        const editor = new InvocationEditor(this.context, invocation, saved, snapshot => this.collection.save(snapshot));
+        // Share the chain runner's runner for this invocation, so a run started anywhere shows in this tab.
+        const editor = new InvocationEditor(this.context, invocation, saved, snapshot => this.collection.save(snapshot), {
+            runner: this.chainRunner.getInvocationRunner(invocation.id),
+            execute: (request, options) => this.chainRunner.sendRequest({ ...invocation, request }, options),
+        });
         this.editors.set(invocation.id, editor);
 
-        editor.onDisposed(() => this.editors.delete(invocation.id));
+        editor.onDisposed(() => {
+            this.editors.delete(invocation.id);
+            // An unsaved draft has no tree item, so nothing else could show or cancel its run after the tab closes.
+            if (!this.collection.get(invocation.id)) {
+                this.chainRunner.cancel(invocation.id);
+            }
+        });
 
         return editor;
     }

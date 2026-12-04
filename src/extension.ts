@@ -103,7 +103,7 @@ export async function activateInternal(context: vscode.ExtensionContext, perfSta
         // Azure Invoke
         ext.invocationCollection = new InvocationCollection();
         ext.chainInvocationRunner = new ChainInvocationRunner(ext.invocationCollection);
-        ext.invocationEditorManager = new InvocationEditorManager(context, ext.invocationCollection);
+        ext.invocationEditorManager = new InvocationEditorManager(context, ext.invocationCollection, ext.chainInvocationRunner);
         const azureInvokeTreeDataProvider = new AzureInvokeTreeDataProvider(ext.invocationCollection, ext.chainInvocationRunner);
         context.subscriptions.push(
             ext.invocationEditorManager,
