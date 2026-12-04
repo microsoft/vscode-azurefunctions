@@ -4,6 +4,7 @@
 
 ### Fixed
 * [[5330](https://github.com/microsoft/vscode-azurefunctions/pull/5330)] Register the `Microsoft.DurableTask` resource provider automatically when creating the first Durable Task Scheduler in a subscription, instead of showing a warning and stopping. If registration fails, stop before creating a resource group ([5244](https://github.com/microsoft/vscode-azurefunctions/issues/5244))
+* [[5429](https://github.com/microsoft/vscode-azurefunctions/pull/5429)] Remove unused generic polling trigger placeholders from generated connector project settings while preserving settings required by generated bindings ([5418](https://github.com/microsoft/vscode-azurefunctions/issues/5418)).
 
 ## 1.23.0 - 2026-11-17
 
