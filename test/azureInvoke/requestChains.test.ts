@@ -8,10 +8,11 @@ import * as assert from 'assert';
 import { createServer } from 'http';
 import { type AddressInfo } from 'net';
 import * as os from 'os';
+import * as vscode from 'vscode';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { planInvocationChain } from '../../src/azureInvoke/httpInvocation';
 import { type HttpInvocation } from '../../src/azureInvoke/models/azInvokeHttpSchema';
-import { accountChain, createInvoke, request, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
+import { accountChain, createInvokeWithEditors, getTreeItem, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
 
 const chainErrorPatterns = {
@@ -41,7 +42,7 @@ suite('Azure Invoke request chains', () => {
     });
 
     test('generated inputs reject reserved binding names and invalid or stale linked request fields', async () => {
-        const invoke = createInvoke();
+        const invoke = await createInvokeWithEditors();
         const source = { id: 'input-source', name: 'Input source', request: request({ method: 'POST', body: '{"email":"invoke-{{guid}}@example.com"}' }) };
         const target = {
             id: 'use-input', name: 'Use input',
@@ -68,7 +69,7 @@ suite('Azure Invoke request chains', () => {
     });
 
     test('response links preserve JSON types, safely encode values, and select headers, arrays, and escaped keys', async () => {
-        const invoke = createInvoke();
+        const invoke = await createInvokeWithEditors();
         const [source] = accountChain();
         invoke.collection.save(source);
         const target: HttpInvocation = {
@@ -108,8 +109,44 @@ suite('Azure Invoke request chains', () => {
 
     // ---- Failure, recovery, and run isolation ----
 
+    // Exercise both an HTTP error response and a connection that closes without a response.
+    for (const route of ['/error', '/drop']) {
+        test(`requests blocked by prerequisite failures show warning icons (${route})`, async () => {
+            const invoke = await createInvokeWithEditors();
+            const source = { id: 'failed-prerequisite', name: 'Failing prerequisite', request: request({ url: `${testServer.baseUrl}${route}` }) };
+            const middle = { id: 'blocked-middle', name: 'Blocked intermediate', request: request({ dependsOn: [source.id] }) };
+            const target = { id: 'blocked-target', name: 'Blocked request', request: request({ dependsOn: [middle.id] }) };
+            invoke.collection.saveMany([source, middle, target]);
+            const before = testServer.receivedRequests;
+            try {
+                const editor = invoke.editorManager.open(target, true);
+                await runEditorScript(editor, `
+                    document.querySelector('#run-chain').click();
+                    await waitFor(() => !document.querySelector('#error').hidden);
+                    if (!document.querySelector('#error').classList.contains('request-warning')) throw new Error('The blocked request is still presented as a failure.');
+                `);
+                assert.strictEqual(testServer.receivedRequests, before + 1, 'A blocked request was sent.');
+                assert.strictEqual((getTreeItem(invoke, source.id).iconPath as vscode.ThemeIcon).id, 'error');
+                for (const invocation of [middle, target]) {
+                    assert.strictEqual((getTreeItem(invoke, invocation.id).iconPath as vscode.ThemeIcon).id, 'warning');
+                    assert.strictEqual(invoke.chainRunner.getStatus(invocation.id)?.state, 'blocked');
+                }
+
+                // Repair the prerequisite and verify that the entire chain can run again.
+                invoke.collection.save({ ...source, request: request() });
+                await invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
+                assert.strictEqual(testServer.receivedRequests, before + 4);
+                for (const invocation of [source, middle, target]) {
+                    assert.strictEqual((getTreeItem(invoke, invocation.id).iconPath as vscode.ThemeIcon).id, 'pass');
+                }
+            } finally {
+                invoke.dispose();
+            }
+        });
+    }
+
     test('dependent runs reject missing fields, failed or changed prerequisites, and invalid templates without stale fallback', async () => {
-        const invoke = createInvoke();
+        const invoke = await createInvokeWithEditors();
         const [source, target] = accountChain();
         invoke.collection.replaceAll([target, source]);
         try {
@@ -156,7 +193,7 @@ suite('Azure Invoke request chains', () => {
     });
 
     test('dependency graphs reject cycles and missing sources and execute shared prerequisites only once', async () => {
-        const invoke = createInvoke();
+        const invoke = await createInvokeWithEditors();
         const [source, target] = accountChain();
         const left = { ...target, id: 'left', name: 'Left' };
         const right = { ...target, id: 'right', name: 'Right' };
@@ -186,7 +223,7 @@ suite('Azure Invoke request chains', () => {
     });
 
     test('chain cancellation aborts its prerequisite and overlapping runs cannot repeat side effects', async () => {
-        const invoke = createInvoke();
+        const invoke = await createInvokeWithEditors();
         const source = { id: 'slow-source', name: 'Slow source', request: request({ url: `${testServer.baseUrl}/slow` }) };
         const target = { id: 'after-slow', name: 'After slow', request: request({ dependsOn: [source.id] }) };
         invoke.collection.replaceAll([source, target]);
@@ -221,13 +258,23 @@ suite('Azure Invoke request chains', () => {
             response.end('private non-local response');
         });
         await new Promise<void>(resolve => fixture.listen(0, address.address, resolve));
-        const invoke = createInvoke();
+        const invoke = await createInvokeWithEditors();
         const [source] = accountChain();
         const target = { id: 'non-local-target', name: 'Remote request', request: request({ url: `http://${address.address}:${(fixture.address() as AddressInfo).port}/echo`, dependsOn: [source.id] }) };
         invoke.collection.saveMany([source, target]);
         const before = testServer.receivedRequests;
         const accounts = testServer.accountBodies.length;
         try {
+            const editor = invoke.editorManager.open(target, true);
+            await runEditorScript(editor, `
+                for (const action of ['#run-chain', '#send']) {
+                    document.querySelector('#error').hidden = true;
+                    document.querySelector(action).click();
+                    await waitFor(() => !document.querySelector('#error').hidden);
+                    if (!${invokeErrorPatterns.loopbackOnly}.test(document.querySelector('#error').textContent)) throw new Error(action + ' did not explain the local-only limit.');
+                    if (!document.querySelector('#response-body').hidden) throw new Error(action + ' displayed a response.');
+                }
+            `);
             await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true }), invokeErrorPatterns.loopbackOnly);
             assert.strictEqual(remoteRequests, 0, 'A non-loopback request was sent.');
             assert.strictEqual(testServer.receivedRequests, before, 'A local prerequisite ran before the chain was rejected.');
