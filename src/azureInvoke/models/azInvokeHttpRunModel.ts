@@ -6,11 +6,11 @@
 // Shared by the extension and the editor webview bundle, so this file must stay browser-safe:
 // no Node or vscode imports, and no imports of other src/azureInvoke files outside models/.
 
-import { type AzInvokeHttpFieldRow } from './httpSchema';
+import { type AzInvokeHttpFieldRow } from './azInvokeHttpSchema';
 
 /*
  * Results and messages for a single HTTP run. These are never saved, so they aren't versioned.
- * The saved invocation schema is in httpSchema.ts.
+ * The saved invocation schema is in azInvokeHttpSchema.ts.
  */
 
 /**
