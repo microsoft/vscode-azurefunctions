@@ -419,6 +419,7 @@ def handle(payloads):
                     CustomSetting: 'example',
                     ExampleOnly: 'preserved',
                     'AzureWebJobs.SampleFunction.Disabled': 'true',
+                    'AzureWebJobs.UnrelatedFunction.Disabled': 'true',
                 },
             });
             if (existingSettings) {
@@ -426,7 +427,8 @@ def handle(payloads):
                     IsEncrypted: false, Values: {
                         FUNCTIONS_WORKER_RUNTIME: 'python',
                         CustomSetting: 'existing',
-                        'AzureWebJobs.SampleFunction.Disabled': 'true',
+                        ['AzureWebJobs_SampleFunction_Disabled']: '1',
+                        'AzureWebJobs.UnrelatedFunction.Disabled': 'true',
                     },
                 });
             }
@@ -479,7 +481,8 @@ def handle(payloads):
                 const settings = await AzExtFsExtra.readJSON<{ Values: Record<string, string> }>(path.join(destination, 'local.settings.json'));
                 assert.strictEqual(settings.Values.CustomSetting, existingSettings ? 'existing' : 'example');
                 assert.strictEqual(settings.Values.ExampleOnly, existingSettings ? undefined : 'preserved');
-                assert.strictEqual(settings.Values['AzureWebJobs.SampleFunction.Disabled'], 'true');
+                assert.strictEqual(settings.Values[existingSettings ? 'AzureWebJobs_SampleFunction_Disabled' : 'AzureWebJobs.SampleFunction.Disabled'], 'false');
+                assert.strictEqual(settings.Values['AzureWebJobs.UnrelatedFunction.Disabled'], 'true');
                 assert.deepStrictEqual((await findPollingConnectorBindings(destination)).map(binding => binding.functionName).sort(),
                     ['SampleFunction', 'Uncovered']);
                 assert.ok(isPathEqual(nonNullValue(window.activeTextEditor).document.uri.fsPath,
