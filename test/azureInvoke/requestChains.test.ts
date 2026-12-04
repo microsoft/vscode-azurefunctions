@@ -4,14 +4,17 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { isUserCancelledError } from '@microsoft/vscode-azext-utils';
+import { McpTool } from '@microsoft/vscode-inproc-mcp/mcp';
 import * as assert from 'assert';
 import { createServer } from 'http';
 import { type AddressInfo } from 'net';
 import * as os from 'os';
 import * as vscode from 'vscode';
+import * as z from 'zod/mini';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { planInvocationChain } from '../../src/azureInvoke/httpInvocation';
 import { type HttpInvocation } from '../../src/azureInvoke/models/azInvokeHttpSchema';
+import { listHttpInvocationsTool } from '../../src/chat/tools/azureInvoke/listHttpInvocationsTool';
 import { accountChain, createInvokeWithEditors, getTreeItem, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
 
@@ -131,6 +134,11 @@ suite('Azure Invoke request chains', () => {
                     assert.strictEqual((getTreeItem(invoke, invocation.id).iconPath as vscode.ThemeIcon).id, 'warning');
                     assert.strictEqual(invoke.chainRunner.getStatus(invocation.id)?.state, 'blocked');
                 }
+                const definition = listHttpInvocationsTool(invoke.collection, invoke.chainRunner);
+                const list = new McpTool(definition.name, definition.execute, definition);
+                const statuses = z.object({ structuredContent: z.object({ invocations: z.array(z.object({ status: z.string() })) }) })
+                    .parse(await list.executeMcp(undefined, { signal: new AbortController().signal, requestId: 'blocked-status' }));
+                assert.deepStrictEqual(statuses.structuredContent.invocations.map(invocation => invocation.status), ['failed', 'blocked', 'blocked']);
 
                 // Repair the prerequisite and verify that the entire chain can run again.
                 invoke.collection.save({ ...source, request: request() });
