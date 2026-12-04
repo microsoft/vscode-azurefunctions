@@ -7,7 +7,7 @@ import { isUserCancelledError, UserCancelledError } from '@microsoft/vscode-azex
 import * as vscode from 'vscode';
 import { localize } from '../../localize';
 import { requestUtils } from '../../utils/requestUtils';
-import { type AzInvokeHttpRunMessage, type AzInvokeHttpResponse } from '../models/httpRunModel';
+import { type AzInvokeHttpRunMessage, type AzInvokeHttpResponse } from '../models/azInvokeHttpRunModel';
 import { sendHttpRequest } from '../triggers/http/sendHttpRequest';
 
 /**

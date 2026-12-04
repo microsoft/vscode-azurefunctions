@@ -7,7 +7,7 @@ import { randomUUID } from 'crypto';
 import * as vscode from 'vscode';
 import { localize } from '../localize';
 import { copyInvocation, validateInvocation, validateInvocations } from './httpInvocation';
-import { type HttpInvocation } from './models/httpSchema';
+import { type HttpInvocation } from './models/azInvokeHttpSchema';
 
 /**
  * Saved invocation definitions for this VS Code session.
