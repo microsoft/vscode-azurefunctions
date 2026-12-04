@@ -3,12 +3,16 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import * as assert from 'assert';
 import { createServer, type Server } from 'http';
 import { type AddressInfo } from 'net';
+import * as vscode from 'vscode';
 import { gzipSync } from 'zlib';
 import { InvocationCollection } from '../../src/azureInvoke/InvocationCollection';
 import { ChainInvocationRunner } from '../../src/azureInvoke/invocationRunner/ChainInvocationRunner';
 import { type HttpInvocation, type AzInvokeHttpRequest } from '../../src/azureInvoke/models/azInvokeHttpSchema';
+import { AzureInvokeTreeDataProvider } from '../../src/tree/azureInvoke/AzureInvokeTreeDataProvider';
+import { InvocationItem } from '../../src/tree/azureInvoke/InvocationItem';
 
 /** A local HTTP server with fixed routes for exercising requests, chains, and failures. */
 export const testServer = {
@@ -122,13 +126,22 @@ export function accountChain(): [HttpInvocation, HttpInvocation] {
 export function createInvoke() {
     const collection = new InvocationCollection();
     const chainRunner = new ChainInvocationRunner(collection);
+    const provider = new AzureInvokeTreeDataProvider(collection, chainRunner);
     return {
-        collection, chainRunner,
+        collection, chainRunner, provider,
         dispose(): void {
+            provider.dispose();
             chainRunner.dispose();
             collection.dispose();
         },
     };
+}
+
+export function getTreeItem(invoke: ReturnType<typeof createInvoke>, id: string): vscode.TreeItem {
+    const items = invoke.provider.getChildren().flatMap(item => [item, ...invoke.provider.getChildren(item)]);
+    const item = items.find(item => item instanceof InvocationItem && item.id === id);
+    assert.ok(item);
+    return invoke.provider.getTreeItem(item);
 }
 
 export function invocation(): HttpInvocation {
