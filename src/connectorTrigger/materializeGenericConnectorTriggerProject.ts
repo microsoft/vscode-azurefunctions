@@ -29,6 +29,8 @@ export async function materializeGenericConnectorTriggerProject(
 ): Promise<(string | undefined)[]> {
     const selections = validateConnectorTriggerSelections(selection);
     const identity = getConnectorTriggerEventIdentity(selection.connectorId, selections[0].operationId);
+    // The starter's own trigger configuration settings (for example, GenericTriggerConfigName) only apply to the starter handlers removed below.
+    const starterTriggerConfigSettingNames = (await findPollingConnectorBindings(projectPath)).map(binding => binding.triggerConfigSettingName);
     switch (language) {
         case ProjectLanguage.CSharp: {
             const genericSource = path.join(projectPath, 'GenericFunctions.cs');
@@ -63,13 +65,21 @@ export async function materializeGenericConnectorTriggerProject(
     const handlerPaths = deliveryMode === 'webhook' ?
         await ensureConnectorTriggerWebhookProjects(projectPath, language, selection) :
         await ensureConnectorTriggerPollProjects(projectPath, language, selection, outputMetadata);
-    const settingsPath = path.join(projectPath, 'local.settings.json');
-    if (await AzExtFsExtra.pathExists(settingsPath)) {
-        const settings = await AzExtFsExtra.readJSON<{ Values?: Record<string, unknown> }>(settingsPath);
-        for (const key of genericSampleSettings) {
-            delete settings.Values?.[key];
+    const usedSettingNames = new Set((await findPollingConnectorBindings(projectPath)).map(binding => binding.triggerConfigSettingName.toLowerCase()));
+    const unusedStarterSettingNames = new Set(starterTriggerConfigSettingNames
+        .map(name => name.toLowerCase()).filter(name => !usedSettingNames.has(name)));
+    for (const fileName of ['local.settings.json', 'local.settings.example.json']) {
+        const settingsPath = path.join(projectPath, fileName);
+        if (!await AzExtFsExtra.pathExists(settingsPath)) {
+            continue;
         }
-        await AzExtFsExtra.writeJSON(settingsPath, settings);
+        const settings = await AzExtFsExtra.readJSON<{ Values?: Record<string, unknown> }>(settingsPath);
+        const removedKeys = Object.keys(settings.Values ?? {}).filter(key =>
+            (fileName === 'local.settings.json' && genericSampleSettings.includes(key)) || unusedStarterSettingNames.has(key.toLowerCase()));
+        if (removedKeys.length > 0) {
+            removedKeys.forEach(key => delete settings.Values?.[key]);
+            await AzExtFsExtra.writeJSON(settingsPath, settings);
+        }
     }
     const azureYamlPath = path.join(projectPath, 'azure.yaml');
     if (await AzExtFsExtra.pathExists(azureYamlPath)) {

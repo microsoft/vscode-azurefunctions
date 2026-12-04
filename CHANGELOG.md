@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+* [[5429](https://github.com/microsoft/vscode-azurefunctions/pull/5429)] Remove unused generic polling trigger placeholders from generated connector project settings while preserving settings required by generated bindings ([5418](https://github.com/microsoft/vscode-azurefunctions/issues/5418)).
 * [[5431](https://github.com/microsoft/vscode-azurefunctions/pull/5431)] Keep explicitly selected Connector Trigger functions enabled when a new project inherits disabled settings from its sample ([5417](https://github.com/microsoft/vscode-azurefunctions/issues/5417)).
 
 ## 1.23.0 - 2026-11-17
