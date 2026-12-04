@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
-import { type AzInvokeHttpRequest, type AzInvokeHttpRequestBinding } from '../../src/azureInvoke/models/httpSchema';
-import { prepareHttpRequest } from '../../src/azureInvoke/triggers/http/prepareHttpRequest';
+import { type AzInvokeHttpRequest, type AzInvokeHttpRequestBinding } from '../../src/azureInvoke/models/azInvokeHttpSchema';
+import { prepareAzInvokeHttpRequest } from '../../src/azureInvoke/triggers/http/prepareAzInvokeHttpRequest';
 import { resolveRequestBindings, type HttpInvocationResult } from '../../src/azureInvoke/triggers/http/resolveRequestBindings';
 import { validateRequestTemplate } from '../../src/azureInvoke/triggers/http/validateRequestTemplate';
 import { request } from './azureInvokeTestUtils';
@@ -188,7 +188,7 @@ suite('Azure Invoke validateRequestTemplate', () => {
 
         const resolved = resolveRequestBindings(input, () => result('{"id":"{abc}"}'));
         assert.strictEqual(resolved.url, `${url}/%7Babc%7D`);
-        assert.strictEqual(prepareHttpRequest(resolved).url.pathname, '/accounts/%7Babc%7D');
+        assert.strictEqual(prepareAzInvokeHttpRequest(resolved).url.pathname, '/accounts/%7Babc%7D');
     });
 
     for (const { label, body, contentType } of textBodyTemplates) {
