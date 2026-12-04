@@ -3,8 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type AzInvokeHttpRunMessage } from '../../../azureInvoke/models/httpRunModel';
-import { type AzInvokeHttpRequest } from '../../../azureInvoke/models/httpSchema';
+import { type AzInvokeHttpRunMessage } from '../../../azureInvoke/models/azInvokeHttpRunModel';
+import { type AzInvokeHttpRequest } from '../../../azureInvoke/models/azInvokeHttpSchema';
 
 /*
  * The contract between an invocation editor tab (InvocationEditor, in the extension) and its webview

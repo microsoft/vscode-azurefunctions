@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { getRequestDependencies, httpMethods, type AzInvokeHttpRequest } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies, httpMethods, type AzInvokeHttpRequest } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { type HttpRequestMessage, type HttpRequestViewConfiguration, type HttpRequestViewLabels, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
 import { EntryTable } from './EntryTable';
 import { ResponseBindingsEditor } from './ResponseBindingsEditor';

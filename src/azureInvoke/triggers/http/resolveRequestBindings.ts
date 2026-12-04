@@ -5,8 +5,8 @@
 
 import { randomUUID } from 'crypto';
 import { localize } from '../../../localize';
-import { type AzInvokeHttpResponse } from '../../models/httpRunModel';
-import { type AzInvokeHttpFieldRow, type AzInvokeHttpRequest, type AzInvokeHttpRequestBinding } from '../../models/httpSchema';
+import { type AzInvokeHttpResponse } from '../../models/azInvokeHttpRunModel';
+import { type AzInvokeHttpFieldRow, type AzInvokeHttpRequest, type AzInvokeHttpRequestBinding } from '../../models/azInvokeHttpSchema';
 import { assertWellFormedPlaceholders, exactPlaceholderPattern, httpAuthorityPattern, placeholderPattern, shouldExpectJsonBody } from './requestTemplateRules';
 
 export interface HttpInvocationResult {
