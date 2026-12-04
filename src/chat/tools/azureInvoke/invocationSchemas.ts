@@ -6,9 +6,9 @@
 import * as z from 'zod/mini';
 import { localize } from '../../../localize';
 import { invocationIdSchema, invocationNameSchema, isValidInvocationName } from '../../../azureInvoke/models/collectionSchema';
-import { azInvokeHttpFieldRowSchema, httpMethods, azInvokeHttpRequestBindingSchema, maxHttpDependencies, maxHttpEntries, maxRequestBodyBytes } from '../../../azureInvoke/models/httpSchema';
+import { azInvokeHttpFieldRowSchema, httpMethods, azInvokeHttpRequestBindingSchema, maxHttpDependencies, maxHttpEntries, maxRequestBodyBytes } from '../../../azureInvoke/models/azInvokeHttpSchema';
 
-// Built from the saved schema in models/httpSchema.ts. Only the differences for AI input are defined here:
+// Built from the saved schema in models/azInvokeHttpSchema.ts. Only the differences for AI input are defined here:
 // a shorter name, a URL that must parse without credentials, and optional fields that get defaults.
 
 export const idSchema = invocationIdSchema;

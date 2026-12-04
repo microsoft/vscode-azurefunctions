@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { getRequestDependencies, maxHttpDependencies, type AzInvokeHttpRequest } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies, maxHttpDependencies, type AzInvokeHttpRequest } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { type DependencyLabels, type InvocationSource } from '../shared/invocationEditorProtocol';
 import { RequestPicker } from './RequestPicker';
 

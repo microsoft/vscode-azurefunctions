@@ -8,7 +8,7 @@ import { type CopilotTool } from '@microsoft/vscode-inproc-mcp';
 import { randomUUID } from 'crypto';
 import * as z from 'zod/mini';
 import { type InvocationCollection } from '../../../azureInvoke/InvocationCollection';
-import { getRequestDependencies, type HttpInvocation } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies, type HttpInvocation } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { localize } from '../../../localize';
 import { httpInvocationInputSchema } from './invocationSchemas';
 

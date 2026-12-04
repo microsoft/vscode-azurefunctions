@@ -6,7 +6,7 @@
 import { createHttpHeaders } from '@azure/core-rest-pipeline';
 import { validateHeaderName, validateHeaderValue } from 'http';
 import { localize } from '../../../localize';
-import { isAzInvokeHttpRequest, maxRequestBodyBytes, type AzInvokeHttpRequest } from '../../models/httpSchema';
+import { isAzInvokeHttpRequest, maxRequestBodyBytes, type AzInvokeHttpRequest } from '../../models/azInvokeHttpSchema';
 
 export function validateRequestMethodAndBody({ method, body }: Pick<AzInvokeHttpRequest, 'method' | 'body'>): void {
     if ((method === 'GET' || method === 'HEAD') && body) {
@@ -17,7 +17,7 @@ export function validateRequestMethodAndBody({ method, body }: Pick<AzInvokeHttp
 /**
  * Validates the input and turns enabled rows into URL query parameters and pipeline headers.
  */
-export function prepareHttpRequest(input: unknown) {
+export function prepareAzInvokeHttpRequest(input: unknown) {
     if (!isAzInvokeHttpRequest(input)) {
         throw new Error(localize('azureInvoke.invalidRequest', 'Invalid HTTP request. Use a supported method and at most 100 headers or query parameters.'));
     }

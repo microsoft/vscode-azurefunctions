@@ -8,7 +8,7 @@ import { ConsentGuidance, type CopilotTool } from '@microsoft/vscode-inproc-mcp'
 import * as z from 'zod/mini';
 import { type InvocationCollection } from '../../../azureInvoke/InvocationCollection';
 import { type ChainInvocationRunner } from '../../../azureInvoke/invocationRunner/ChainInvocationRunner';
-import { getRequestDependencies } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { localize } from '../../../localize';
 import { buildHttpInvocationToolResult } from './buildHttpInvocationToolResult';
 import { httpInvocationResponseSchema, idSchema } from './invocationSchemas';

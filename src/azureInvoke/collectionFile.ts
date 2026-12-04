@@ -7,8 +7,8 @@ import { localize } from '../localize';
 import { copyInvocation, validateInvocations } from './httpInvocation';
 import { currentCollectionVersion, getCollectionFileVersion } from './models/collectionSchema';
 import { collectionFileSchemaV1 } from './models/collectionSchemaV1';
-import { currentHttpSchemaVersion, httpTrigger, type HttpInvocation, type SavedHttpInvocation } from './models/httpSchema';
-import { savedHttpInvocationSchemaV1 } from './models/httpSchemaV1';
+import { currentHttpSchemaVersion, httpTrigger, type HttpInvocation, type SavedHttpInvocation } from './models/azInvokeHttpSchema';
+import { savedHttpInvocationSchemaV1 } from './models/azInvokeHttpSchemaV1';
 
 /**
  * Parses a collection file's content and returns its invocations.

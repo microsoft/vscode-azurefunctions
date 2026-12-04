@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../localize';
-import { type AzInvokeHttpRequest } from '../../models/httpSchema';
-import { prepareHttpRequest, validateRequestMethodAndBody } from './prepareHttpRequest';
+import { type AzInvokeHttpRequest } from '../../models/azInvokeHttpSchema';
+import { prepareAzInvokeHttpRequest, validateRequestMethodAndBody } from './prepareAzInvokeHttpRequest';
 import { httpAuthorityPattern } from './requestTemplateRules';
 import { resolveRequestTemplate } from './resolveRequestBindings';
 
@@ -42,7 +42,7 @@ export function validateRequestTemplate(request: AzInvokeHttpRequest): void {
         }
     }
 
-    const { url } = prepareHttpRequest(resolveRequestTemplate(request, getStandInValue));
+    const { url } = prepareAzInvokeHttpRequest(resolveRequestTemplate(request, getStandInValue));
 
     // Check route placeholders on the template as typed, with {{name}} replaced by a plain stand-in, not after linked
     // values are filled in. A linked value may itself contain braces, such as a braced GUID:

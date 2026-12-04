@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { StringDecoder } from 'string_decoder';
-import { type AzInvokeHttpResponse } from '../../../azureInvoke/models/httpRunModel';
+import { type AzInvokeHttpResponse } from '../../../azureInvoke/models/azInvokeHttpRunModel';
 
 const allowedToolResponseHeaders = new Set([
     'allow', 'cache-control', 'content-encoding', 'content-language', 'content-length',

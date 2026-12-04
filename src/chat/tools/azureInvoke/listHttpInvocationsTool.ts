@@ -9,7 +9,7 @@ import * as z from 'zod/mini';
 import { type InvocationCollection } from '../../../azureInvoke/InvocationCollection';
 import { type ChainInvocationRunner } from '../../../azureInvoke/invocationRunner/ChainInvocationRunner';
 import { InvocationRunState } from '../../../azureInvoke/invocationRunner/InvocationRunStatus';
-import { getRequestDependencies, httpMethods } from '../../../azureInvoke/models/httpSchema';
+import { getRequestDependencies, httpMethods } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { localize } from '../../../localize';
 
 const listHttpInvocationsToolName = 'list_http_invocations';

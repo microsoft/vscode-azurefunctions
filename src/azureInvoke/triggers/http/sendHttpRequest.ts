@@ -7,9 +7,9 @@ import { createDefaultHttpClient, createEmptyPipeline, createPipelineRequest } f
 import { UserCancelledError } from '@microsoft/vscode-azext-utils';
 import { isIPv4 } from 'net';
 import { localize } from '../../../localize';
-import { type AzInvokeHttpResponse } from '../../models/httpRunModel';
-import { type AzInvokeHttpRequest } from '../../models/httpSchema';
-import { prepareHttpRequest } from './prepareHttpRequest';
+import { type AzInvokeHttpResponse } from '../../models/azInvokeHttpRunModel';
+import { type AzInvokeHttpRequest } from '../../models/azInvokeHttpSchema';
+import { prepareAzInvokeHttpRequest } from './prepareAzInvokeHttpRequest';
 
 const maxResponseBodyBytes = 5 * 1024 * 1024;
 
@@ -66,7 +66,7 @@ export async function sendHttpRequest(
     abortSignal: AbortSignal,
     timeout: number | undefined,
 ): Promise<AzInvokeHttpResponse> {
-    const { input, url, headers } = prepareHttpRequest(request);
+    const { input, url, headers } = prepareAzInvokeHttpRequest(request);
     assertLoopbackUrl(url);
 
     const startedAt = Date.now();

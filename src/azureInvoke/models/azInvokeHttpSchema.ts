@@ -7,7 +7,7 @@
 // no Node or vscode imports, and no imports of other src/azureInvoke files outside models/.
 
 import { type z } from 'zod/mini';
-import { azInvokeHttpFieldRowSchemaV1, httpInvocationSchemaV1, azInvokeHttpRequestSchemaV1, azInvokeHttpRequestBindingSchemaV1, httpSchemaVersionV1, savedHttpInvocationSchemaV1 } from './httpSchemaV1';
+import { azInvokeHttpFieldRowSchemaV1, httpInvocationSchemaV1, azInvokeHttpRequestSchemaV1, azInvokeHttpRequestBindingSchemaV1, httpSchemaVersionV1, savedHttpInvocationSchemaV1 } from './azInvokeHttpSchemaV1';
 
 /*
  * The current saved HTTP invocation format. Code outside models/ imports from here, never from a versioned file.
@@ -24,7 +24,7 @@ import { azInvokeHttpFieldRowSchemaV1, httpInvocationSchemaV1, azInvokeHttpReque
 export {
     bindingNamePattern, httpMethods, httpTrigger, isRequestBindingName, isResultPointer,
     maxBindingSelectorLength, maxHttpDependencies, maxHttpEntries, maxRequestBodyBytes,
-} from './httpSchemaV1';
+} from './azInvokeHttpSchemaV1';
 
 export const azInvokeHttpFieldRowSchema = azInvokeHttpFieldRowSchemaV1;
 export const azInvokeHttpRequestBindingSchema = azInvokeHttpRequestBindingSchemaV1;
@@ -36,7 +36,7 @@ export type AzInvokeHttpFieldRow = z.infer<typeof azInvokeHttpFieldRowSchema>;
 export type AzInvokeHttpRequestBinding = z.infer<typeof azInvokeHttpRequestBindingSchema>;
 /**
  * Invoke's request fields as saved and edited, or after linked values are filled in.
- * Not the transport request; `prepareHttpRequest` builds that from these fields.
+ * Not the transport request; `prepareAzInvokeHttpRequest` builds that from these fields.
  */
 export type AzInvokeHttpRequest = z.infer<typeof azInvokeHttpRequestSchema>;
 export type HttpInvocation = Readonly<z.infer<typeof httpInvocationSchema>>;

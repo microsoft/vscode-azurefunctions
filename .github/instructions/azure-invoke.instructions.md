@@ -26,8 +26,8 @@ Run a single request or chain several together by passing values from earlier re
 - **Commands**: `src/commands/azureInvoke/`. `(context, node?)` functions using `ext.invocationCollection`, `ext.chainInvocationRunner`, `ext.invocationEditorManager` (set in `src/extension.ts`). `openCollection.ts` and `saveCollection.ts` also own their file dialogs and confirmations.
 - **MCP tools**: `src/chat/tools/azureInvoke/`. `create_http_invocation`, `list_http_invocations`, `run_http_invocation`, registered by `registerAzureInvokeTools`. Tools take the collection and chain runner as parameters and never open tabs.
 - **Agent**: `resources/agents/azure-invoke.agent.md`, contributed through `chatAgents`. Its MCP tool list must match the registered tools.
-- **Shared models**: `src/azureInvoke/models/` holds the saved schema and other models shared with the webview bundle. `collectionSchema.ts` and `httpSchema.ts` export the current collection and HTTP invocation schemas, limits, and types, which they take from versioned files such as `httpSchemaV1.ts`. `httpRunModel.ts` defines HTTP run results and messages, which are never saved. See [Collection file versioning](#collection-file-versioning). `src/webviews/azureInvoke/shared/invocationEditorProtocol.ts` holds the editor's webview messages, configuration, and labels.
-- **Trigger execution**: `src/azureInvoke/triggers/http/` contains HTTP-specific execution code. `validateRequestTemplate.ts` checks templates before prerequisites run; `resolveRequestBindings.ts` fills in values at send time. They share placeholder, URL authority, and JSON body rules in `requestTemplateRules.ts`. Preflight and transport use `prepareHttpRequest.ts` to validate the request and assemble its URL and headers. `sendHttpRequest.ts` enforces loopback at send time and handles transport errors. The MCP tool filters its result in `src/chat/tools/azureInvoke/buildHttpInvocationToolResult.ts`. Add sibling folders as new triggers ship.
+- **Shared models**: `src/azureInvoke/models/` holds the saved schema and other models shared with the webview bundle. `collectionSchema.ts` and `azInvokeHttpSchema.ts` export the current collection and HTTP invocation schemas, limits, and types, which they take from versioned files such as `azInvokeHttpSchemaV1.ts`. `azInvokeHttpRunModel.ts` defines HTTP run results and messages, which are never saved. See [Collection file versioning](#collection-file-versioning). `src/webviews/azureInvoke/shared/invocationEditorProtocol.ts` holds the editor's webview messages, configuration, and labels.
+- **Trigger execution**: `src/azureInvoke/triggers/http/` contains HTTP-specific execution code. `validateRequestTemplate.ts` checks templates before prerequisites run; `resolveRequestBindings.ts` fills in values at send time. They share placeholder, URL authority, and JSON body rules in `requestTemplateRules.ts`. Preflight and transport use `prepareAzInvokeHttpRequest.ts` to validate the request and assemble its URL and headers. `sendHttpRequest.ts` enforces loopback at send time and handles transport errors. The MCP tool filters its result in `src/chat/tools/azureInvoke/buildHttpInvocationToolResult.ts`. Add sibling folders as new triggers ship.
 - **Collection helpers**: `httpInvocation.ts` validates and copies invocations and plans chains. `planInvocationChain` lists each prerequisite once, before the requests that need it, and always puts the target last; the chain runner relies on that order. `collectionFile.ts` reads and writes collection files using the schemas in `models/`.
 
 ## Flow
@@ -62,7 +62,7 @@ Response selectors start at the top level. Use `/body/id` for a response field, 
 Selectors can walk object properties and array indexes, such as `/body/items/0/id`. Use `~1` for `/` and `~0` for `~` in key names. A selector fails if a field is missing or the body it reads is not valid JSON. The resolver parses each source body only when a selector needs it and reuses the parsed value within that request.
 
 - URL variables are percent-encoded. They cannot change the destination, and `.` and `..` are rejected as substitution values in the URL.
-- Route placeholders that Invoke does not fill in, such as `{id}`, `%7Bid%7D`, or `/:id`, are rejected by `validateRequestTemplate` on the template as typed, never after linked values are filled in. A linked value may contain braces, such as a braced GUID. For example, `/api/items/{{itemId}}` with itemId `{abc}` is sent as `/api/items/%7Babc%7D`, while a typed `/api/items/{id}` is rejected. Do not re-add this check to `prepareHttpRequest` or any other send-time step, and do not add a send path that skips `validateRequestTemplate`.
+- Route placeholders that Invoke does not fill in, such as `{id}`, `%7Bid%7D`, or `/:id`, are rejected by `validateRequestTemplate` on the template as typed, never after linked values are filled in. A linked value may contain braces, such as a braced GUID. For example, `/api/items/{{itemId}}` with itemId `{abc}` is sent as `/api/items/%7Babc%7D`, while a typed `/api/items/{id}` is rejected. Do not re-add this check to `prepareAzInvokeHttpRequest` or any other send-time step, and do not add a send path that skips `validateRequestTemplate`.
 - Text bodies and enabled query and header values accept strings, numbers, and booleans. Placeholders go in values, not field names. Disabled entries are left alone.
 - Invoke does not send bodies with GET or HEAD. The editor disables the body field without clearing its contents. A send with a nonempty body fails preflight before any prerequisite runs.
 - Quote placeholders in JSON. A placeholder that fills an entire JSON string keeps the selected value's type, including objects, arrays, and `null`. A placeholder embedded in a longer string stays text and must select a string, number, or boolean.
@@ -96,24 +96,24 @@ For example, if `get-account` returns `{"active":false}`, a dependent request ca
 
 The saved format is defined once, in `src/azureInvoke/models/`. Import from there instead of restating a field or a limit anywhere else. Each schema has two kinds of file:
 
-- **Versioned files**, such as `collectionSchemaV1.ts` and `httpSchemaV1.ts`, hold one version's schema and the limits and rules that schema enforces. A versioned file is frozen once the next version exists.
-- **Current files**, `collectionSchema.ts` and `httpSchema.ts`, point at the newest versioned file. They export the current schemas, limits, types, guards, and helpers, plus the version history and `currentCollectionVersion`.
+- **Versioned files**, such as `collectionSchemaV1.ts` and `azInvokeHttpSchemaV1.ts`, hold one version's schema and the limits and rules that schema enforces. A versioned file is frozen once the next version exists.
+- **Current files**, `collectionSchema.ts` and `azInvokeHttpSchema.ts`, point at the newest versioned file. They export the current schemas, limits, types, guards, and helpers, plus the version history and `currentCollectionVersion`.
 
 Code outside `models/` imports only from the current files. The one exception is `collectionFile.ts`, which reads every version it supports, so it imports each versioned schema it accepts.
 
 - `collectionSchema.ts`: the file's outer `{ version, invocations }` object and the fields every invocation shares (`id`, `name`, `group`).
-- `httpSchema.ts`: the HTTP invocation and request, and named limits such as `maxRequestBodyBytes`. `HttpInvocation`, `AzInvokeHttpRequest`, and the other saved types are inferred from it. `isHttpInvocation` and `isAzInvokeHttpRequest` check against it, and the MCP tool input schemas in `src/chat/tools/azureInvoke/invocationSchemas.ts` are built from its parts.
+- `azInvokeHttpSchema.ts`: the HTTP invocation and request, and named limits such as `maxRequestBodyBytes`. `HttpInvocation`, `AzInvokeHttpRequest`, and the other saved types are inferred from it. `isHttpInvocation` and `isAzInvokeHttpRequest` check against it, and the MCP tool input schemas in `src/chat/tools/azureInvoke/invocationSchemas.ts` are built from its parts.
 
 ### How versions are managed
 
 - **Read every version, write only the current one.** Loading accepts every version this build knows and upgrades an older file step by step to the current shape. Saving always writes `currentCollectionVersion`. Code outside `models/` and `collectionFile.ts` only ever sees the current shape.
-- **Old schemas are frozen.** Each version lives in its own file, such as `httpSchemaV1.ts`. When a new version is added, it gets a new file, and the old file never changes again. An upgrade function turns the old shape into the new one, and the current file points at the newest version.
+- **Old schemas are frozen.** Each version lives in its own file, such as `azInvokeHttpSchemaV1.ts`. When a new version is added, it gets a new file, and the old file never changes again. An upgrade function turns the old shape into the new one, and the current file points at the newest version.
 - **Bump the version that owns the changed fields**, even for optional additions. Without an HTTP schema version bump, for example, an older build could silently drop a new `expect` field when saving a collection.
 - **Reject the whole file** if its file version, any trigger, or any trigger schema version is unsupported. Never load part of it.
 
 ### Changing the schema
 
-1. Add a versioned schema file, such as `httpSchemaV2.ts`, and leave the old schema unchanged.
+1. Add a versioned schema file, such as `azInvokeHttpSchemaV2.ts`, and leave the old schema unchanged.
 2. Point the corresponding current module at the new schema and update its version history. An HTTP-only change bumps `currentHttpSchemaVersion`, not `currentCollectionVersion`.
 3. In `collectionFile.ts`, validate older entries against their original schemas and upgrade them before returning them to callers.
 4. Add a fixture for the new format. Fixture names start with the collection version and can include a suffix for trigger versions, such as `v1-http-v2.json`. Update the expected fixtures to match what the current build writes.
@@ -139,7 +139,7 @@ The class takes over these HTTP-specific steps:
 
 | Concern | HTTP code today | Used by |
 | --- | --- | --- |
-| Shape check | `httpSchema.ts`, through `isHttpInvocation` and `validateInvocation` | Collection, collection file, editor, MCP tool input |
+| Shape check | `azInvokeHttpSchema.ts`, through `isHttpInvocation` and `validateInvocation` | Collection, collection file, editor, MCP tool input |
 | Detached copy | `copyInvocation` | Collection, collection file, runner freshness checks |
 | Dependencies | `getRequestDependencies` | Planner, chain runner |
 | Checks before any request runs | `validateRequestTemplate` | Chain runner |

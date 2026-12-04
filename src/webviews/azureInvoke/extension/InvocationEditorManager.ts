@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import { type ChainInvocationRunner } from '../../../azureInvoke/invocationRunner/ChainInvocationRunner';
 import { type InvocationCollection } from '../../../azureInvoke/InvocationCollection';
-import { type HttpInvocation } from '../../../azureInvoke/models/httpSchema';
+import { type HttpInvocation } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { type InvocationSource } from '../shared/invocationEditorProtocol';
 import { InvocationEditor } from './InvocationEditor';
 
