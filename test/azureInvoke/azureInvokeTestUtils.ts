@@ -5,8 +5,9 @@
 
 import { createServer, type Server } from 'http';
 import { type AddressInfo } from 'net';
+import { gzipSync } from 'zlib';
 import { InvocationCollection } from '../../src/azureInvoke/InvocationCollection';
-import { type HttpInvocation, type HttpRequest } from '../../src/azureInvoke/models/httpSchema';
+import { type HttpInvocation, type AzInvokeHttpRequest } from '../../src/azureInvoke/models/azInvokeHttpSchema';
 
 /** A local HTTP server with fixed routes for exercising requests, chains, and failures. */
 export const testServer = {
@@ -28,6 +29,13 @@ export function useInvokeTestServer(): void {
             if (request.url === '/slow-body') {
                 response.writeHead(200);
                 response.write('waiting');
+                return;
+            }
+            if (request.url === '/slow-gzip-body') {
+                // Send half of a gzip body, then stall, so the client is left waiting on decompression.
+                const compressed = gzipSync('x'.repeat(64 * 1024));
+                response.writeHead(200, { 'content-encoding': 'gzip' });
+                response.write(compressed.subarray(0, compressed.length / 2));
                 return;
             }
             if (request.url === '/redirect') {
@@ -96,7 +104,7 @@ export function useInvokeTestServer(): void {
     });
 }
 
-export function request(overrides: Partial<HttpRequest> = {}): HttpRequest {
+export function request(overrides: Partial<AzInvokeHttpRequest> = {}): AzInvokeHttpRequest {
     return { method: 'GET', url: `${testServer.baseUrl}/echo`, headers: [], query: [], body: '', ...overrides };
 }
 

@@ -37,7 +37,7 @@ const responseBindingNamePattern = new RegExp(`^${bindingNamePattern}$`);
 /**
  * Whether `value` can name a binding. `guid` is reserved for the generated UUID placeholder.
  */
-export function isResponseBindingName(value: string): boolean {
+export function isRequestBindingName(value: string): boolean {
     return value !== 'guid' && responseBindingNamePattern.test(value);
 }
 
@@ -45,7 +45,7 @@ export function isResponseBindingName(value: string): boolean {
  * Whether `value` is a supported binding selector: `/body...`, `/request/body...`, `/headers/<name>`, or `/status`.
  * `~` must be escaped as `~0` or `~1`.
  */
-export function isResponsePointer(value: string): boolean {
+export function isResultPointer(value: string): boolean {
     return /^\/(?:body(?:\/.*)?|request\/body(?:\/.*)?|headers\/[^/]+|status)$/.test(value) && !/~(?![01])/.test(value) && value.length <= maxBindingSelectorLength;
 }
 
@@ -56,7 +56,7 @@ function hasNoDuplicates(values: readonly string[]): boolean {
 /**
  * Version 1 of a query parameter or header row.
  */
-export const httpHeaderOrQueryParameterSchemaV1 = z.object({
+export const azInvokeHttpFieldRowSchemaV1 = z.object({
     name: z.string(),
     value: z.string(),
     /** Set to false by unchecking the row. The row stays in the template but isn't sent. Defaults to true. */
@@ -66,26 +66,26 @@ export const httpHeaderOrQueryParameterSchemaV1 = z.object({
 /**
  * Version 1 of a binding, which fills `{{name}}` from another invocation's result.
  */
-export const httpResponseBindingSchemaV1 = z.object({
+export const azInvokeHttpRequestBindingSchemaV1 = z.object({
     /** Alias used inside `{{name}}` in the dependent request. */
-    name: z.string().check(z.refine(isResponseBindingName)),
+    name: z.string().check(z.refine(isRequestBindingName)),
     /** ID of the saved invocation whose successful run supplies the value. */
     sourceId: invocationIdSchemaV1,
     /** Path into that run's request or response, such as `/body/items/0/id`. */
-    pointer: z.string().check(z.refine(isResponsePointer)),
+    pointer: z.string().check(z.refine(isResultPointer)),
 });
 
 /**
  * Version 1 of an HTTP request: an editable template before resolution, or concrete values after it.
  */
-export const httpRequestSchemaV1 = z.object({
+export const azInvokeHttpRequestSchemaV1 = z.object({
     method: z.enum(httpMethods),
     url: z.string(),
-    query: z.array(httpHeaderOrQueryParameterSchemaV1).check(z.maxLength(maxHttpEntries)),
-    headers: z.array(httpHeaderOrQueryParameterSchemaV1).check(z.maxLength(maxHttpEntries)),
+    query: z.array(azInvokeHttpFieldRowSchemaV1).check(z.maxLength(maxHttpEntries)),
+    headers: z.array(azInvokeHttpFieldRowSchemaV1).check(z.maxLength(maxHttpEntries)),
     body: z.string(),
     /** Each binding makes its `sourceId` a prerequisite without a separate `dependsOn` entry. */
-    bindings: z.optional(z.array(httpResponseBindingSchemaV1).check(
+    bindings: z.optional(z.array(azInvokeHttpRequestBindingSchemaV1).check(
         z.maxLength(maxHttpDependencies),
         z.refine(bindings => hasNoDuplicates(bindings.map(binding => binding.name))),
     )),
@@ -101,7 +101,7 @@ export const httpInvocationSchemaV1 = z.object({
     name: invocationNameSchemaV1,
     /** Optional folder label in the Invoke tree. Omit for a top-level entry. */
     group: z.optional(invocationNameSchemaV1),
-    request: httpRequestSchemaV1,
+    request: azInvokeHttpRequestSchemaV1,
 });
 
 export const httpTrigger = 'http';

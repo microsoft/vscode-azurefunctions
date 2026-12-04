@@ -10,7 +10,7 @@ import * as z from 'zod/mini';
 
 /*
  * Version 1 of the collection file's outer object and of the fields every invocation shares.
- * Each trigger's own fields are in its versioned schema file, such as httpSchemaV1.ts.
+ * Each trigger's own fields are in its versioned schema file, such as azInvokeHttpSchemaV1.ts.
  *
  * Frozen once version 2 exists: from then on, never edit this file. Add the next version in its own file,
  * and follow "Collection file versioning" in .github/instructions/azure-invoke.instructions.md.
