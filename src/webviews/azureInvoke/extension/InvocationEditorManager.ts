@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { type InvocationCollection } from '../../../azureInvoke/InvocationCollection';
-import { type HttpInvocation } from '../../../azureInvoke/models/httpSchema';
+import { type HttpInvocation } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { InvocationEditor } from './InvocationEditor';
 
 /**

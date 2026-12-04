@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import { validateInvocation } from '../../../azureInvoke/httpInvocation';
 import { getRequestErrorMessage } from '../../../azureInvoke/invocationRunner/InvocationRunner';
 import { isValidInvocationName } from '../../../azureInvoke/models/collectionSchema';
-import { type HttpInvocation } from '../../../azureInvoke/models/httpSchema';
+import { type HttpInvocation } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { localize } from '../../../localize';
 import { type HttpRequestViewConfiguration, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
 import { getHttpRequestViewLabels } from './httpRequestLabels';

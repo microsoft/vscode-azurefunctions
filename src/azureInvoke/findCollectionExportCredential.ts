@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../localize';
-import { type HttpInvocation, type AzInvokeHttpRequest } from './models/httpSchema';
+import { type HttpInvocation, type AzInvokeHttpRequest } from './models/azInvokeHttpSchema';
 import { exactPlaceholderPattern } from './triggers/http/requestTemplateRules';
 
 const credentialFields = new Set([

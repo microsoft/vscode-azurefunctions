@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../localize';
-import { getRequestDependencies, isHttpInvocation, maxRequestBodyBytes, type HttpInvocation } from './models/httpSchema';
+import { getRequestDependencies, isHttpInvocation, maxRequestBodyBytes, type HttpInvocation } from './models/azInvokeHttpSchema';
 
 /**
  * Narrows imported or editor data to an invocation. Dependency checks require the whole collection.

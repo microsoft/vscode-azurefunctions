@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type AzInvokeHttpFieldRow } from '../../../azureInvoke/models/httpSchema';
+import { type AzInvokeHttpFieldRow } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { type HttpRequestViewLabels } from '../shared/invocationEditorProtocol';
 
 /**

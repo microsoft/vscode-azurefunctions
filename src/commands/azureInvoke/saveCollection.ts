@@ -7,7 +7,7 @@ import { AzExtFsExtra, UserCancelledError, type IActionContext } from '@microsof
 import * as vscode from 'vscode';
 import { serializeInvocationCollection } from '../../azureInvoke/collectionFile';
 import { findCollectionExportCredential } from '../../azureInvoke/findCollectionExportCredential';
-import { type HttpInvocation } from '../../azureInvoke/models/httpSchema';
+import { type HttpInvocation } from '../../azureInvoke/models/azInvokeHttpSchema';
 import { ext } from '../../extensionVariables';
 import { localize } from '../../localize';
 
