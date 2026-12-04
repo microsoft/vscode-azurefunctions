@@ -10,7 +10,7 @@ import { type AddressInfo } from 'net';
 import * as os from 'os';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { planInvocationChain } from '../../src/azureInvoke/httpInvocation';
-import { type HttpInvocation } from '../../src/azureInvoke/models/httpSchema';
+import { type HttpInvocation } from '../../src/azureInvoke/models/azInvokeHttpSchema';
 import { accountChain, createInvoke, request, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
 

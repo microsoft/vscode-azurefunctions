@@ -6,7 +6,7 @@
 import { AzExtFsExtra, type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as vscode from 'vscode';
 import { parseInvocationCollection } from '../../azureInvoke/collectionFile';
-import { type HttpInvocation } from '../../azureInvoke/models/httpSchema';
+import { type HttpInvocation } from '../../azureInvoke/models/azInvokeHttpSchema';
 import { ext } from '../../extensionVariables';
 import { localize } from '../../localize';
 

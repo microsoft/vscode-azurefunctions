@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import { gzipSync } from 'zlib';
 import { InvocationCollection } from '../../src/azureInvoke/InvocationCollection';
 import { ChainInvocationRunner } from '../../src/azureInvoke/invocationRunner/ChainInvocationRunner';
-import { type HttpInvocation, type AzInvokeHttpRequest } from '../../src/azureInvoke/models/httpSchema';
+import { type HttpInvocation, type AzInvokeHttpRequest } from '../../src/azureInvoke/models/azInvokeHttpSchema';
 import { AzureInvokeTreeDataProvider } from '../../src/tree/azureInvoke/AzureInvokeTreeDataProvider';
 import { InvocationItem } from '../../src/tree/azureInvoke/InvocationItem';
 

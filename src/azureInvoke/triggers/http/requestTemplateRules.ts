@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../localize';
-import { bindingNamePattern, type AzInvokeHttpRequest } from '../../models/httpSchema';
+import { bindingNamePattern, type AzInvokeHttpRequest } from '../../models/azInvokeHttpSchema';
 
 // Matches placeholders (e.g. {{accountId}}) and captures the name inside the braces.
 const placeholderSource = String.raw`\{\{(${bindingNamePattern})\}\}`;
