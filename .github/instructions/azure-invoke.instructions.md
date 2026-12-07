@@ -1,5 +1,5 @@
 ---
-applyTo: "src/azureInvoke/**,test/azureInvoke/**"
+applyTo: "src/azureInvoke/**,src/tree/azureInvoke/**,src/commands/azureInvoke/**,test/azureInvoke/**"
 ---
 
 # Azure Invoke instructions
@@ -9,7 +9,8 @@ Azure Invoke is a framework for testing REST APIs and Azure Functions triggers i
 ## Organizing principles
 
 - Keep saved shapes and type guards in `src/azureInvoke/models/` so the extension and a browser bundle can share them. Put trigger-specific execution under `src/azureInvoke/triggers/<kind>/`. For example, HTTP URL substitution and transport belong in `triggers/http/`, not in the model.
-- Keep saved definitions in the collection and prerequisite ordering, output reuse, and run status in the chain runner. Callers use that shared logic so they do not have to implement it separately.
+- Keep saved definitions in the collection and prerequisite ordering, output reuse, and run status in the chain runner. Commands call into that shared logic so they do not have to implement it separately. The tree only displays state.
+- Keep commands and the tree in their existing extension folders.
 - HTTP is the only supported trigger today, and the runner still takes HTTP types. Use the first non-HTTP trigger to work out where shared orchestration ends and trigger-specific work begins. Start with explicit dispatch by trigger kind rather than a registry. Do not add placeholder models or folders.
 
 ## Components
@@ -19,13 +20,15 @@ Azure Invoke is a framework for testing REST APIs and Azure Functions triggers i
 - **Invocation runner**: `src/azureInvoke/invocationRunner/InvocationRunner.ts`. One invocation's single in-flight request: send, cancel, and the latest started/result messages. The chain runner keeps one per invocation.
 - **Shared models**: `src/azureInvoke/models/` holds the saved schema. `collectionSchema.ts` and `azInvokeHttpSchema.ts` export the current collection and HTTP invocation schemas, limits, and types, which they take from versioned files such as `azInvokeHttpSchemaV1.ts`. `azInvokeHttpRunModel.ts` defines HTTP run results and messages, which are never saved. See [Collection file versioning](#collection-file-versioning).
 - **Trigger execution**: `src/azureInvoke/triggers/http/` contains HTTP-specific execution code. `validateRequestTemplate.ts` checks templates before prerequisites run; `resolveRequestBindings.ts` fills in values at send time. They share placeholder, URL authority, and JSON body rules in `requestTemplateRules.ts`. Preflight and transport use `prepareAzInvokeHttpRequest.ts` to validate the request and assemble its URL and headers. `sendHttpRequest.ts` enforces loopback at send time and handles transport errors. Add sibling folders as new triggers ship.
+- **Tree**: `src/tree/azureInvoke/`. `AzureInvokeTreeDataProvider` only builds root items and refreshes on collection or status changes. `InvocationItem` and `InvocationGroupItem` render themselves.
+- **Commands**: `src/commands/azureInvoke/`. `(context, node?)` functions using `ext.invocationCollection` and `ext.chainInvocationRunner` (set in `src/extension.ts`). `openCollection.ts` and `saveCollection.ts` also own their file dialogs and confirmations.
 - **Collection helpers**: `httpInvocation.ts` validates and copies invocations and plans chains. `planInvocationChain` lists each prerequisite once, before the requests that need it, and always puts the target last; the chain runner relies on that order. `collectionFile.ts` reads and writes collection files using the schemas in `models/`.
 
 ## Flow
 
-Send: chain runner `sendRequest` -> collection for saved prerequisites -> bindings resolved from earlier outputs -> invocation runner sends -> status recorded -> `onDidChangeStatus` fires.
+Send: chain runner `sendRequest` -> collection for saved prerequisites -> bindings resolved from earlier outputs -> invocation runner sends -> status recorded -> tree refreshes.
 
-Clearing the chain runner discards every status and prerequisite output. Run status must not carry over between collections.
+Opening a collection file: confirm, clear the chain runner, replace the collection. Run status must not carry over between collections.
 
 ## Request bindings
 
@@ -63,13 +66,16 @@ By default, `sendRequest` reuses current successful prerequisite outputs. With `
 
 ## Rules
 
+- Never put request data (URLs, headers, bodies, keys) in command arguments, tree item IDs, or telemetry.
 - Rely on Azure Tools' built-in telemetry masking; do not set `maskEntireErrorMessage`. Throw fixed, localized messages, replace transport or third-party errors where they are thrown (see `getRequestError` in `sendHttpRequest.ts`), and add any user value that can reach an error to `context.valuesToMask`.
 - Only loopback targets (`localhost`, `127.x.x.x`, `[::1]`) can be sent. Reject the whole chain before any prerequisite runs.
 - Send through an empty `@azure/core-rest-pipeline` pipeline with `createDefaultHttpClient()`, not `createGenericClient`. Its default policies would send loopback requests, function keys included, through `HTTPS_PROXY`, and would change the user's request (for example, overwrite `Accept-Language` or add `x-ms-client-request-id`). Sent requests must match what the user wrote, with no retries or redirects.
 - Validate before storing or sending; return copies, never stored objects.
-- Status belongs to the chain runner, definitions to the collection. Do not cache either anywhere else.
+- Status belongs to the chain runner, definitions to the collection. Do not cache either in the tree.
 - Keep models browser-safe: no Node or vscode imports and no imports from outside `models/`.
+- Use the native Save As dialog to name the file; there is no separate title in the collection format. Export warns about likely literal credentials in recognized headers, query parameters, URL credentials, and named JSON or form fields, including disabled rows. Users can cancel or select **Save Anyway** to write the file unchanged. If nothing is flagged, skip the credential warning and keep normal overwrite protection. The check cannot detect arbitrary secrets. Credential bindings are saved unresolved. Session saves and sends are unchanged.
 - `src/azureInvoke` never imports from `tree`, `commands`, `webviews`, or `chat`.
+- The tree shows ungrouped invocations above folders without changing collection order. Bindings and `dependsOn` still control execution order.
 
 ## Collection file versioning
 
