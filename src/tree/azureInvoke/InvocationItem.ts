@@ -23,15 +23,18 @@ export class InvocationItem implements TreeElementBase {
 
     public getTreeItem(): vscode.TreeItem {
         const trigger = localize('azureInvoke.httpTriggerDescription', 'HTTP Trigger');
+        const statusLines = this.status ?
+            [localize('azureInvoke.lastRun', 'Last run: {0}', this.status.lastRun.toLocaleString()), this.getStatusText(this.status)] :
+            [localize('azureInvoke.notRun', 'Not run yet')];
         return {
             id: `request:${this.id}`,
             label: this.name,
             contextValue: InvocationItem.contextValue,
             iconPath: this.getIcon(),
             description: this.status ? localize('azureInvoke.triggerLastRun', '{0} ({1})', trigger, this.status.lastRun.toLocaleTimeString()) : trigger,
-            tooltip: this.status ?
-                `${localize('azureInvoke.lastRun', 'Last run: {0}', this.status.lastRun.toLocaleString())}\n${this.getStatusText(this.status)}` :
-                localize('azureInvoke.notRun', 'Not run yet'),
+            tooltip: statusLines.join('\n'),
+            // Without this, VS Code reads a string tooltip as the row label and drops the name.
+            accessibilityInformation: { label: [this.name, trigger, ...statusLines].join(', ') },
         };
     }
 
