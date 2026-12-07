@@ -5,12 +5,13 @@
 
 import { isUserCancelledError } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
-import { createServer } from 'http';
+import { createServer, type IncomingMessage } from 'http';
 import { type AddressInfo } from 'net';
 import * as os from 'os';
 import * as vscode from 'vscode';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { planInvocationChain } from '../../src/azureInvoke/httpInvocation';
+import { InvocationRunState } from '../../src/azureInvoke/invocationRunner/InvocationRunStatus';
 import { type HttpInvocation } from '../../src/azureInvoke/models/azInvokeHttpSchema';
 import { accountChain, createInvokeWithEditors, getTreeItem, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
@@ -18,6 +19,7 @@ import { invokeErrorPatterns } from './invokeTestExpectations';
 const chainErrorPatterns = {
     invalidBindingName: /other than guid/,
     prerequisiteFailed: /prerequisite returned a non-success/,
+    prerequisiteBlocked: /Not run because a prerequisite failed/,
     dependencyCycle: /cycle/,
     missingDependency: /unavailable/,
     invocationBusy: /already running/,
@@ -245,6 +247,123 @@ suite('Azure Invoke request chains', () => {
         } finally {
             abort.abort();
             await chainRun.catch(() => { /* no-op */ });
+            invoke.dispose();
+        }
+    });
+
+    test('a rejected overlapping Send leaves the active chain\'s finished prerequisite usable', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, reader] = accountChain();
+        const slow = { id: 'slow-after-source', name: 'Slow after source', request: request({ url: `${testServer.baseUrl}/slow`, dependsOn: [source.id] }) };
+        invoke.collection.saveMany([source, reader, slow]);
+        const abort = new AbortController();
+        // Wait until the source has succeeded and the chain is waiting on the slow request.
+        const slowStarted = new Promise<void>(resolve => {
+            const onRequest = (incoming: IncomingMessage): void => {
+                if (incoming.url === '/slow') {
+                    testServer.server.off('request', onRequest);
+                    resolve();
+                }
+            };
+            testServer.server.on('request', onRequest);
+        });
+        const chainRun = invoke.chainRunner.sendRequest(slow, { signal: abort.signal, saved: true, runDependencies: true });
+        try {
+            await slowStarted;
+            const sourceStatus = invoke.chainRunner.getStatus(source.id);
+            assert.strictEqual(sourceStatus?.state, InvocationRunState.Succeeded);
+
+            await assert.rejects(invoke.chainRunner.sendRequest(source, { saved: true }), chainErrorPatterns.invocationBusy);
+            assert.strictEqual(invoke.chainRunner.getStatus(source.id), sourceStatus, 'A rejected Send changed the active run\'s status.');
+            // The source's output is still current, so another request can use it.
+            await invoke.chainRunner.sendRequest(reader, { saved: true });
+        } finally {
+            abort.abort();
+            await chainRun.catch(() => { /* no-op */ });
+            invoke.dispose();
+        }
+    });
+
+    test('freshness checks read each shared prerequisite once instead of once per path', async () => {
+        const invoke = await createInvokeWithEditors();
+        // Each level has two requests that both need both requests of the level below, so the number of paths doubles per level.
+        const invocations: HttpInvocation[] = [];
+        let below: string[] = [];
+        for (let level = 0; level < 12; level++) {
+            const ids = [`level-${level}-a`, `level-${level}-b`];
+            invocations.push(...ids.map(id => ({ id, name: id, request: request(level ? { dependsOn: below } : {}) })));
+            below = ids;
+        }
+        const target = { id: 'shared-target', name: 'Shared target', request: request({ dependsOn: below }) };
+        invoke.collection.replaceAll([...invocations, target]);
+        try {
+            await invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
+
+            const get = invoke.collection.get.bind(invoke.collection);
+            let reads = 0;
+            invoke.collection.get = id => {
+                reads++;
+                return get(id);
+            };
+            await invoke.chainRunner.sendRequest(target, { saved: true });
+            // Planning reads once per dependency edge, and the freshness check once per request.
+            assert.ok(reads <= 4 * (invocations.length + 1), `Expected a linear number of definition reads, got ${reads}.`);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('a request that fails preflight replaces its previous result without sending anything', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, target] = accountChain();
+        invoke.collection.saveMany([source, target]);
+        const assertNotSent = (id: string, state: InvocationRunState, error: RegExp): void => {
+            assert.strictEqual(invoke.chainRunner.getStatus(id)?.state, state);
+            const messages = invoke.chainRunner.getInvocationRunner(id).messages;
+            const result = messages[messages.length - 1];
+            assert.ok(result.command === 'requestError' && error.test(result.message), 'Replay did not end with the new error.');
+            assert.ok(!messages.some(message => message.command === 'response'), 'Replay still includes the previous response.');
+        };
+        try {
+            await invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
+            const before = testServer.receivedRequests;
+
+            // The target's own template is invalid, so the target fails.
+            const variablePort = { ...target, request: { ...target.request, url: 'http://localhost:{{port}}/accounts' } };
+            await assert.rejects(invoke.chainRunner.sendRequest(variablePort, { runDependencies: true }), invokeErrorPatterns.variableInUrlHost);
+            assertNotSent(target.id, InvocationRunState.Failed, invokeErrorPatterns.variableInUrlHost);
+
+            // A prerequisite's template is invalid, so the prerequisite fails and the target is blocked.
+            await invoke.chainRunner.sendRequest(source, { saved: true });
+            const sourceStatus = invoke.chainRunner.getStatus(source.id);
+            invoke.collection.save({ ...source, request: { ...source.request, url: 'http://{{guid}}/accounts' } });
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true }), chainErrorPatterns.prerequisiteBlocked);
+            assertNotSent(source.id, InvocationRunState.Failed, invokeErrorPatterns.variableInUrlHost);
+            assertNotSent(target.id, InvocationRunState.Blocked, chainErrorPatterns.prerequisiteBlocked);
+            assert.notStrictEqual(invoke.chainRunner.getStatus(source.id)?.lastRun, sourceStatus?.lastRun, 'A failure without an attempt kept the previous run time.');
+
+            // A target that can't be planned fails the same way.
+            invoke.collection.save(source);
+            await invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
+            const afterRecovery = testServer.receivedRequests;
+            await assert.rejects(invoke.chainRunner.sendRequest({ ...target, request: { ...target.request, dependsOn: ['missing'] } }), chainErrorPatterns.missingDependency);
+            assertNotSent(target.id, InvocationRunState.Failed, chainErrorPatterns.missingDependency);
+
+            assert.strictEqual(testServer.receivedRequests, afterRecovery);
+            assert.strictEqual(afterRecovery, before + 3, 'A request that failed preflight was sent.');
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('a variable port is not shared with Copilot and reports the fixed-host error', async () => {
+        const invoke = await createInvokeWithEditors();
+        const target = { id: 'variable-port', name: 'Variable port', request: request({ url: 'http://localhost:{{port}}/api' }) };
+        try {
+            assert.strictEqual(invoke.chainRunner.canShareResponseWithCopilot(target), false);
+            assert.strictEqual(invoke.chainRunner.canShareResponseWithCopilot({ ...target, request: request() }), true);
+            await assert.rejects(invoke.chainRunner.sendRequest(target), invokeErrorPatterns.variableInUrlHost);
+        } finally {
             invoke.dispose();
         }
     });
