@@ -7,13 +7,39 @@ import { registerOnActionStartHandler, TestUserInput } from '@microsoft/vscode-a
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
+import { formatResponseBody } from '../../src/webviews/azureInvoke/views/formatResponseBody';
 import { getTestApi } from '../utils/testApiAccess';
-import { createInvoke, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
+import { accountChain, compactResponseJson, createInvoke, createInvokeWithEditors, formattedResponseJson, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
+import { invokeErrorPatterns } from './invokeTestExpectations';
 
 suite('Azure Invoke request editor', () => {
     useInvokeTestServer();
 
     // ---- Editing and saving requests ----
+
+    test('rejects sending a saved GET body without clearing it', async () => {
+        const invoke = await createInvokeWithEditors();
+        const saved = { id: 'get-body', name: 'GET with body', request: request({ method: 'GET', body: 'saved payload' }) };
+        invoke.collection.save(saved);
+        const before = testServer.receivedRequests;
+        try {
+            const editor = invoke.editorManager.open(saved, true);
+            await runEditorScript(editor, `
+                const body = document.querySelector('#body');
+                if (!body.disabled || body.value !== 'saved payload') throw new Error('The saved GET body should be visible but disabled.');
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#error').hidden);
+                if (!${invokeErrorPatterns.bodyOnGetOrHead}.test(document.querySelector('#error').textContent)) {
+                    throw new Error('The editor did not explain why sending failed.');
+                }
+                if (body.value !== 'saved payload') throw new Error('Sending cleared the saved body.');
+            `);
+            assert.strictEqual(testServer.receivedRequests, before);
+            assert.deepStrictEqual(invoke.collection.get(saved.id), saved);
+        } finally {
+            invoke.dispose();
+        }
+    });
 
     test('renames, saves, closes, and reopens a real request editor with its saved fields', async () => {
         const extensionContext = (await getTestApi()).extensionVariables.getContext();
@@ -70,10 +96,83 @@ suite('Azure Invoke request editor', () => {
                 if (document.querySelectorAll('#query-rows input')[1].value !== 'saved query') throw new Error('Query parameters were not restored.');
                 if (document.querySelectorAll('#header-rows input')[1].value !== 'example-key') throw new Error('Headers were not restored.');
                 if (!document.querySelector('#save').disabled) throw new Error('Unchanged saved request was marked dirty.');
+                const method = document.querySelector('#method');
+                method.value = 'POST';
+                method.dispatchEvent(new Event('change', { bubbles: true }));
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#response-body').hidden);
+                if (JSON.parse(document.querySelector('#response-body').textContent).body !== 'saved body for a future POST') throw new Error('POST did not send the retained body.');
             `);
         } finally {
             editors.forEach(editor => editor.panel.dispose());
             handler.dispose();
+            invoke.dispose();
+        }
+    });
+
+    // ---- Response display ----
+
+    test('response formatting preserves non-JSON bodies, malformed JSON, primitives, and original JSON tokens', () => {
+        assert.strictEqual(formatResponseBody(compactResponseJson), formattedResponseJson);
+        for (const body of ['', '  plain text\nunchanged  ', '<html>Not JSON</html>', '{"incomplete":', '{"trailing":true,}', '/* comment */ {"value":1}', 'null', 'true', '42', '[]', '{}', '"literal\\nvalue"']) {
+            assert.strictEqual(formatResponseBody(body), body);
+        }
+        assert.strictEqual(formatResponseBody('{"escaped":"\\u0061\\n\\\"","duplicate":1,"duplicate":2}'),
+            '{\n  "escaped": "\\u0061\\n\\\"",\n  "duplicate": 1,\n  "duplicate": 2\n}');
+    });
+
+    test('JSON responses are indented in the request editor without changing values', async () => {
+        const context = (await getTestApi()).extensionVariables.getContext();
+        assert.ok(context);
+        const invoke = createInvoke();
+        const invocation = { ...invoke.collection.createDraft(), request: request({ url: `${testServer.baseUrl}/format-json` }) };
+        const editor = new InvocationEditor(context, invocation, false, saved => invoke.collection.save(saved));
+        try {
+            await runEditorScript(editor, `
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#response-body').hidden);
+                if (document.querySelector('#response-body').textContent !== ${JSON.stringify(formattedResponseJson)}) throw new Error('The request editor did not indent JSON while preserving its original values.');
+                if (document.querySelector('#response-body img')) throw new Error('The response was interpreted as HTML.');
+            `);
+            invoke.collection.save(invocation);
+        } finally {
+            editor.panel.dispose();
+            invoke.dispose();
+        }
+    });
+
+    test('an open prerequisite tab drops its previous response when it fails without starting', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, target] = accountChain();
+        invoke.collection.saveMany([source, target]);
+
+        // Once the tab shows a response, make the prerequisite fail preflight in a chain.
+        const runner = invoke.chainRunner.getInvocationRunner(source.id);
+        const chainBlocked = new Promise<void>((resolve, reject) => {
+            const subscription = runner.onDidChange(message => {
+                if (message.command === 'response') {
+                    subscription.dispose();
+                    // Wait for the send to finish so the prerequisite isn't busy.
+                    setTimeout(() => {
+                        invoke.collection.save({ ...source, request: { ...source.request, url: 'http://{{guid}}/accounts' } });
+                        invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true }).then(
+                            () => reject(new Error('The chain ran with a failed prerequisite.')),
+                            () => resolve());
+                    });
+                }
+            });
+        });
+        try {
+            const editor = invoke.editorManager.open(source, true);
+            await runEditorScript(editor, `
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#error').hidden);
+                if (!${invokeErrorPatterns.variableInUrlHost}.test(document.querySelector('#error').textContent)) throw new Error('The tab did not show the preflight error.');
+                if (!document.querySelector('#response-body').hidden || !document.querySelector('#response-headers').hidden) throw new Error('The tab kept the previous response.');
+                if (!document.querySelector('#saved-invocation-hint').hidden) throw new Error('The tab kept the previous saved-invocation hint.');
+            `);
+            await chainBlocked;
+        } finally {
             invoke.dispose();
         }
     });
