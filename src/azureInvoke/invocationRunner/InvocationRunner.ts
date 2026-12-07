@@ -20,7 +20,7 @@ export class InvocationRunner implements vscode.Disposable {
     /** A disposed runner refuses new requests. */
     private disposed = false;
 
-    /** Start message of the latest attempt. Cleared when a request is blocked before starting. */
+    /** Start message of the latest attempt. Cleared when a request fails or is blocked before starting. */
     private started: AzInvokeHttpRunMessage | undefined;
     /** Response or error message of the latest attempt. Cleared when a new attempt starts. */
     private result: AzInvokeHttpRunMessage | undefined;
@@ -52,9 +52,23 @@ export class InvocationRunner implements vscode.Disposable {
      * Records that the request was not sent because a prerequisite failed, without starting an attempt.
      */
     public block(message: string): void {
+        this.finishWithoutSending({ command: 'requestError', message, blocked: true, sequence: ++this.sequence });
+    }
+
+    /**
+     * Records that the request failed its own checks, such as an invalid template, without starting an attempt.
+     */
+    public fail(message: string): void {
+        this.finishWithoutSending({ command: 'requestError', message, sequence: ++this.sequence });
+    }
+
+    /**
+     * Replaces the latest attempt with a result that has no start message.
+     */
+    private finishWithoutSending(result: AzInvokeHttpRunMessage): void {
         this.started = undefined;
-        this.result = { command: 'requestError', message, blocked: true, sequence: ++this.sequence };
-        this.changeEmitter.fire(this.result);
+        this.result = result;
+        this.changeEmitter.fire(result);
     }
 
     /**
