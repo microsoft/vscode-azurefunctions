@@ -30,8 +30,18 @@ export function assertLoopbackUrl(url: URL): void {
     }
 }
 
+/**
+ * Whether the request targets loopback. False for a URL that can't be parsed, such as one with a variable port,
+ * so callers fail closed and template validation reports the actual problem.
+ */
 export function isLocalHttpRequest(request: AzInvokeHttpRequest): boolean {
-    return isLoopbackHost(new URL(request.url).hostname);
+    let url: URL;
+    try {
+        url = new URL(request.url);
+    } catch {
+        return false;
+    }
+    return isLoopbackHost(url.hostname);
 }
 
 export function assertLocalHttpRequest(request: AzInvokeHttpRequest): void {
