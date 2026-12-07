@@ -8,7 +8,8 @@ import * as fs from 'fs-extra';
 import * as path from 'path';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { currentCollectionVersion } from '../../src/azureInvoke/models/collectionSchema';
-import { createInvoke, invocation, request, useInvokeTestServer } from './azureInvokeTestUtils';
+import { accountChain, createInvoke, invocation, request, useInvokeTestServer } from './azureInvokeTestUtils';
+import { invokeErrorPatterns } from './invokeTestExpectations';
 
 // Match versioned inputs, including optional trigger suffixes, but not .expected.json files.
 const inputFixtureNamePattern = /^v\d+(?:-[\w-]+)?\.json$/;
@@ -21,7 +22,53 @@ const collectionErrorPatterns = {
 suite('Azure Invoke collection', () => {
     useInvokeTestServer();
 
+    // ---- Session state ----
+
+    test('a response that arrives after the runner is cleared is not reused by the next collection', async () => {
+        const invoke = createInvoke();
+        const source = invocation();
+        const dependent = { id: 'dependent', name: 'Dependent', request: request({ dependsOn: [source.id] }) };
+        invoke.collection.saveMany([source, dependent]);
+        try {
+            // Hold the source's response until after clear(), as if it completed despite cancellation.
+            let respond!: () => void;
+            const responded = new Promise<void>(resolve => respond = resolve);
+            invoke.chainRunner.getInvocationRunner(source.id).sendRequest = async () => {
+                await responded;
+                return { status: 200, duration: 1, headers: [], body: '{}' };
+            };
+
+            const lateRun = invoke.chainRunner.sendRequest(source, { saved: true });
+            invoke.chainRunner.clear();
+            respond();
+            await lateRun;
+
+            await assert.rejects(invoke.chainRunner.sendRequest(dependent, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
     // ---- Collection file format ----
+
+    test('round trips optional groups without persisting runtime status', async () => {
+        const invoke = createInvoke();
+        const source = { ...accountChain()[0], group: 'Accounts' };
+        const target = { ...accountChain()[1], group: 'Accounts' };
+        try {
+            for (const invocations of [[invocation()], [source], [source, target]]) {
+                invoke.collection.replaceAll(invocations);
+                await invoke.chainRunner.sendRequest(invocations[0]);
+                const serialized = serializeInvocationCollection(invoke.collection.list());
+                assert.deepStrictEqual(parseInvocationCollection(serialized), invocations);
+                assert.strictEqual(JSON.parse(serialized).version, currentCollectionVersion);
+                assert.ok(!serialized.includes('lastRun'));
+                assert.ok(!serialized.includes('duration'));
+            }
+        } finally {
+            invoke.dispose();
+        }
+    });
 
     test('every saved collection format version still loads and saves as the current format', async () => {
         // See test/azureInvoke/fixtures/collections/README.md. Each vN.json must turn into its vN.expected.json.
