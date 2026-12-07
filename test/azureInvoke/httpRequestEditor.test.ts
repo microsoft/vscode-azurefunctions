@@ -9,7 +9,7 @@ import * as vscode from 'vscode';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
 import { formatResponseBody } from '../../src/webviews/azureInvoke/views/formatResponseBody';
 import { getTestApi } from '../utils/testApiAccess';
-import { compactResponseJson, createInvoke, createInvokeWithEditors, formattedResponseJson, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
+import { accountChain, compactResponseJson, createInvoke, createInvokeWithEditors, formattedResponseJson, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
 
 suite('Azure Invoke request editor', () => {
@@ -137,6 +137,42 @@ suite('Azure Invoke request editor', () => {
             invoke.collection.save(invocation);
         } finally {
             editor.panel.dispose();
+            invoke.dispose();
+        }
+    });
+
+    test('an open prerequisite tab drops its previous response when it fails without starting', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, target] = accountChain();
+        invoke.collection.saveMany([source, target]);
+
+        // Once the tab shows a response, make the prerequisite fail preflight in a chain.
+        const runner = invoke.chainRunner.getInvocationRunner(source.id);
+        const chainBlocked = new Promise<void>((resolve, reject) => {
+            const subscription = runner.onDidChange(message => {
+                if (message.command === 'response') {
+                    subscription.dispose();
+                    // Wait for the send to finish so the prerequisite isn't busy.
+                    setTimeout(() => {
+                        invoke.collection.save({ ...source, request: { ...source.request, url: 'http://{{guid}}/accounts' } });
+                        invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true }).then(
+                            () => reject(new Error('The chain ran with a failed prerequisite.')),
+                            () => resolve());
+                    });
+                }
+            });
+        });
+        try {
+            const editor = invoke.editorManager.open(source, true);
+            await runEditorScript(editor, `
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#error').hidden);
+                if (!${invokeErrorPatterns.variableInUrlHost}.test(document.querySelector('#error').textContent)) throw new Error('The tab did not show the preflight error.');
+                if (!document.querySelector('#response-body').hidden || !document.querySelector('#response-headers').hidden) throw new Error('The tab kept the previous response.');
+                if (!document.querySelector('#saved-invocation-hint').hidden) throw new Error('The tab kept the previous saved-invocation hint.');
+            `);
+            await chainBlocked;
+        } finally {
             invoke.dispose();
         }
     });
