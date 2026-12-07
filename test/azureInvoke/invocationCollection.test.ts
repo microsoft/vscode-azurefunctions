@@ -85,6 +85,7 @@ suite('Azure Invoke collection and tree', () => {
         const ready = itemWithIcon(undefined, 'circle-outline');
         assert.strictEqual(ready.description, 'HTTP Trigger');
         assert.strictEqual(ready.tooltip, 'Not run yet');
+        assert.strictEqual(ready.accessibilityInformation?.label, "Customer's endpoint, HTTP Trigger, Not run yet");
         const running = itemWithIcon({ state: InvocationRunState.Running, lastRun }, 'loading~spin');
         assert.strictEqual(running.description, `HTTP Trigger (${lastRun.toLocaleTimeString()})`);
         assert.ok(String(running.tooltip).includes('Running...'));
@@ -93,6 +94,7 @@ suite('Azure Invoke collection and tree', () => {
             const finished = itemWithIcon({ state, lastRun, statusCode, duration: 12 }, succeeded ? 'pass' : 'error', succeeded ? 'testing.iconPassed' : 'testing.iconFailed');
             assert.strictEqual(finished.description, running.description);
             assert.ok(String(finished.tooltip).includes(`${statusCode}, 12 ms`));
+            assert.strictEqual(finished.accessibilityInformation?.label, `Customer's endpoint, HTTP Trigger, ${String(finished.tooltip).replace('\n', ', ')}`);
         }
         assert.ok(String(itemWithIcon({ state: InvocationRunState.Failed, lastRun }, 'error', 'testing.iconFailed').tooltip).endsWith('Failed'));
         assert.ok(String(itemWithIcon({ state: InvocationRunState.Cancelled, lastRun }, 'circle-slash').tooltip).endsWith('Cancelled'));
