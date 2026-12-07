@@ -304,14 +304,21 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
     }
 
     /**
-     * Clears the previous response and shows the running state.
-     * `saved` shows a hint that the run used the saved invocation rather than what's in the form.
+     * Hides the previous attempt's response, error, and saved-invocation hint.
      */
-    function startRequest(saved: boolean): void {
+    function clearResponse(): void {
         error.hidden = true;
         responseBody.hidden = true;
         responseHeaders.hidden = true;
         getElement('#response-placeholder').hidden = true;
+        getElement('#saved-invocation-hint').hidden = true;
+    }
+    /**
+     * Clears the previous response and shows the running state.
+     * `saved` shows a hint that the run used the saved invocation rather than what's in the form.
+     */
+    function startRequest(saved: boolean): void {
+        clearResponse();
         getElement('#saved-invocation-hint').hidden = !saved;
         status.textContent = labels.sending;
         status.classList.remove('http-error');
@@ -376,6 +383,10 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
 
             // No response: the run failed, was cancelled, or was blocked. Blocked shows as a warning, not an error.
             case 'requestError':
+                // A request that failed its checks or was blocked publishes no start message, so clear the previous attempt here.
+                if (!sending) {
+                    clearResponse();
+                }
                 setSending(false);
                 status.textContent = '';
                 error.textContent = message.message;
