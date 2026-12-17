@@ -3,9 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { registerOnActionStartHandler, TestUserInput } from '@microsoft/vscode-azext-utils';
+import { isUserCancelledError, registerOnActionStartHandler, TestUserInput } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
+import { InvocationRunState } from '../../src/azureInvoke/invocationRunner/InvocationRunStatus';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
 import { formatResponseBody } from '../../src/webviews/azureInvoke/views/formatResponseBody';
 import { getTestApi } from '../utils/testApiAccess';
@@ -111,6 +112,30 @@ suite('Azure Invoke request editor', () => {
     });
 
     // ---- Response display ----
+
+    test('closing an unsaved draft frees its run state and cancels its run, but a saved request keeps its result', async () => {
+        const invoke = await createInvokeWithEditors();
+        const saved = { id: 'kept-saved', name: 'Kept saved', request: request() };
+        const draft = { ...invoke.collection.createDraft(), request: request({ url: `${testServer.baseUrl}/slow` }) };
+        invoke.collection.save(saved);
+        try {
+            const savedEditor = invoke.editorManager.open(saved, true);
+            await invoke.chainRunner.sendRequest(saved, { saved: true });
+            const draftEditor = invoke.editorManager.open(draft, false);
+            const started = new Promise<void>(resolve => testServer.server.once('request', () => resolve()));
+            const run = invoke.chainRunner.sendRequest(draft);
+            await started;
+
+            draftEditor.panel.dispose();
+            await assert.rejects(run, isUserCancelledError);
+            assert.strictEqual(invoke.chainRunner.getStatus(draft.id), undefined);
+
+            savedEditor.panel.dispose();
+            assert.strictEqual(invoke.chainRunner.getStatus(saved.id)?.state, InvocationRunState.Succeeded, 'Closing a saved request cleared its status.');
+        } finally {
+            invoke.dispose();
+        }
+    });
 
     test('response formatting preserves non-JSON bodies, malformed JSON, primitives, and original JSON tokens', () => {
         assert.strictEqual(formatResponseBody(compactResponseJson), formattedResponseJson);

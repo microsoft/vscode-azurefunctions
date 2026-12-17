@@ -51,8 +51,9 @@ export class InvocationEditorManager implements vscode.Disposable {
         editor.onDisposed(() => {
             this.editors.delete(invocation.id);
             // An unsaved draft has no tree item, so nothing else could show or cancel its run after the tab closes.
+            // Release it to also free its runner and response, so discarded drafts do not accumulate memory.
             if (!this.collection.get(invocation.id)) {
-                this.chainRunner.cancel(invocation.id);
+                this.chainRunner.release(invocation.id);
             }
         });
 
