@@ -136,7 +136,8 @@ export class ChainInvocationRunner implements vscode.Disposable {
             let inputs = new Map<string, RunOutput>();
             let resolvedRequest = item.request;
 
-            const response = await this.getRunner(state, item.id).sendRequest(item.request, {
+            const runner = this.getRunner(state, item.id);
+            const response = await runner.sendRequest(item.request, {
                 signal,
                 // Only the target comes from the caller. Prerequisites always come from the collection.
                 saved: item.id === invocation.id ? options.saved : true,
@@ -192,8 +193,8 @@ export class ChainInvocationRunner implements vscode.Disposable {
                 },
             });
 
-            // Cache a successful result for dependents and later Sends.
-            if (isSuccessStatus(response.status)) {
+            // Cache a successful result for dependents and later Sends, unless the invocation was released while it ran.
+            if (isSuccessStatus(response.status) && state.invocationRunners.get(item.id) === runner) {
                 state.outputs.set(item.id, {
                     request: resolvedRequest,
                     response,

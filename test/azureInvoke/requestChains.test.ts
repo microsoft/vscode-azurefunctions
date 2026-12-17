@@ -347,6 +347,27 @@ suite('Azure Invoke request chains', () => {
         }
     });
 
+    test('a run that finishes while its invocation is released does not cache output', async () => {
+        const invoke = createInvoke();
+        const target = { id: 'released-on-finish', name: 'Released on finish', request: request() };
+        invoke.collection.replaceAll([target]);
+        const state = (invoke.chainRunner as unknown as { state: RunState }).state;
+        // Release as soon as the response is published, before the run caches its output.
+        const listener = invoke.chainRunner.onDidChangeStatus(() => {
+            if (invoke.chainRunner.getStatus(target.id)?.state === InvocationRunState.Succeeded) {
+                invoke.chainRunner.release(target.id);
+            }
+        });
+        try {
+            await invoke.chainRunner.sendRequest(target, { saved: true });
+            assert.ok(!state.outputs.has(target.id), 'A released invocation cached its output.');
+            assert.strictEqual(invoke.chainRunner.getStatus(target.id), undefined);
+        } finally {
+            listener.dispose();
+            invoke.dispose();
+        }
+    });
+
     test('a request that fails preflight replaces its previous result without sending anything', async () => {
         const invoke = createInvoke();
         const [source, target] = accountChain();
