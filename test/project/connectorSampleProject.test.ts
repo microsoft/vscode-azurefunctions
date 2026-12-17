@@ -666,35 +666,86 @@ if ([string]::IsNullOrWhiteSpace($outputs.office365SharedMailboxAddress)) {
 if ($shared) {
     $triggers += @{ functionName = 'OnSharedMailboxNewEmail'; operationName = 'SharedMailboxOnNewEmailV2' }
 }
+$optionalFunctions = @('OnUpcomingEvent', 'OnSharedMailboxNewEmail')
 `);
         await AzExtFsExtra.writeFile(path.join(scriptsPath, 'postdeploy.sh'), `triggers=(
     "OnNewEmail|OnNewEmailV3|[]"
-    "OnFlaggedEmail|OnFlaggedEmailV4|[]"
-    "OnUpcomingEvent|OnUpcomingEventsV3|[]"
 )
+if [[ -n "$flagged" ]]; then
+    triggers+=("OnFlaggedEmail|OnFlaggedEmailV4|[]" "OnUpcomingEvent|OnUpcomingEventsV3|[]")
+fi
+if [[ -n "$shared" ]]; then
+    triggers+=("OnSharedMailboxNewEmail|SharedMailboxOnNewEmailV2|$(jq -nc --arg m "$shared" '[{name:"mailboxAddress",value:$m}]')")
+fi
+optionalFunctions=(OnNewEmail OnSharedMailboxNewEmail)
+`);
+        await AzExtFsExtra.writeFile(path.join(scriptsPath, 'triggers.sh'), `create_trigger 'OnNewEmail' 'OnNewEmailV3'
+create_trigger 'OnFlaggedEmail' 'OnFlaggedEmailV4'
 `);
 
         const unselected = ['OnFlaggedEmail', 'OnUpcomingEvent', 'OnSharedMailboxNewEmail'];
         const prunable = await getPrunableConnectorSampleHookNames(root, unselected);
-        // The conditionally appended shared-mailbox entry is not a list element, so its function is kept.
-        assert.deepStrictEqual([...prunable], ['OnFlaggedEmail', 'OnUpcomingEvent']);
+        assert.deepStrictEqual([...prunable], unselected);
         const removed = await pruneConnectorSampleFunctions(root, functionPaths, prunable, new Map());
         await pruneConnectorSampleHookEntries(root, removed);
 
-        assert.deepStrictEqual((await fs.promises.readdir(functionsPath)).sort(), ['onNewEmail.ts', 'onSharedMailboxNewEmail.ts']);
+        assert.deepStrictEqual((await fs.promises.readdir(functionsPath)).sort(), ['onNewEmail.ts']);
         assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'postdeploy.ps1')), `$triggers = @(
     @{ functionName = 'OnNewEmail';      operationName = 'OnNewEmailV3';     parameters = @(@{ name = 'folderPath'; value = 'Inbox' }) }
 )
 if ($shared) {
-    $triggers += @{ functionName = 'OnSharedMailboxNewEmail'; operationName = 'SharedMailboxOnNewEmailV2' }
 }
+$optionalFunctions = @()
 `);
         assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'postdeploy.sh')), `triggers=(
     "OnNewEmail|OnNewEmailV3|[]"
 )
+if [[ -n "$flagged" ]]; then
+    triggers+=()
+fi
+if [[ -n "$shared" ]]; then
+    triggers+=()
+fi
+optionalFunctions=(OnNewEmail)
 `);
+        assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'triggers.sh')), `create_trigger 'OnNewEmail' 'OnNewEmailV3'
+:
+`);
+        // Removing only one entry of a multi-entry append keeps the other entry.
+        await AzExtFsExtra.writeFile(path.join(scriptsPath, 'postdeploy.sh'), `triggers+=("OnNewEmail|OnNewEmailV3|[]" "OnFlaggedEmail|OnFlaggedEmailV4|[]")\n`);
+        await pruneConnectorSampleHookEntries(root, new Set(['OnFlaggedEmail']));
+        assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'postdeploy.sh')), `triggers+=("OnNewEmail|OnNewEmailV3|[]")\n`);
         // A hook list that would become empty keeps every function it lists.
         assert.deepStrictEqual([...await getPrunableConnectorSampleHookNames(root, ['OnNewEmail'])], []);
+        // A long unmatched array entry must not cause exponential regex backtracking.
+        for (const inner of [`${'a'.repeat(40)}!`, `${' '.repeat(100000)}!`]) {
+            const unmatched = `values=(${inner})\n`;
+            await AzExtFsExtra.writeFile(path.join(scriptsPath, 'postdeploy.sh'), unmatched);
+            const start = Date.now();
+            await pruneConnectorSampleHookEntries(root, new Set(['OnFlaggedEmail']));
+            assert.ok(Date.now() - start < 2000);
+            assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'postdeploy.sh')), unmatched);
+        }
+        // Compound or ambiguous statements are kept unchanged, so the functions they reference are kept.
+        for (const [fileName, ambiguous] of [
+            ['postdeploy.ps1', `$triggers += @{ functionName = 'OnFlaggedEmail'; operationName = 'OnFlaggedEmailV4' }, @{ functionName = 'OnNewEmail'; operationName = 'OnNewEmailV3' }\n`],
+            ['postdeploy.ps1', `$triggers += @{ functionName = 'OnFlaggedEmail'; operationName = 'OnFlaggedEmailV4' }; $other = @{ name = 'value' }\n`],
+            ['postdeploy.sh', `triggers+=("OnFlaggedEmail|OnFlaggedEmailV4|[]" "$selectedTrigger")\n`],
+            ['postdeploy.sh', `triggers+=("OnFlaggedEmail|OnFlaggedEmailV4|[]" 'OnNewEmail|OnNewEmailV3|[]')\n`],
+            ['postdeploy.sh', `triggers+=("OnFlaggedEmail|OnFlaggedEmailV4|[]" "On-New-Email|OnNewEmailV3|[]")\n`],
+            ['postdeploy.sh', `triggers+=("OnFlaggedEmail|OnFlaggedEmailV4|$(jq -n "[]")" ")\n`],
+            ['triggers.sh', `run_all &&\ncreate_trigger 'OnFlaggedEmail' 'OnFlaggedEmailV4'\n`],
+        ]) {
+            await AzExtFsExtra.writeFile(path.join(scriptsPath, fileName), ambiguous);
+            assert.deepStrictEqual([...await getPrunableConnectorSampleHookNames(root, ['OnFlaggedEmail'])], [], ambiguous);
+            await pruneConnectorSampleHookEntries(root, new Set(['OnFlaggedEmail']));
+            assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, fileName)), ambiguous);
+            await AzExtFsExtra.writeFile(path.join(scriptsPath, fileName), '');
+        }
+        // A removed Bash helper call that is the only command of a conditional body leaves a no-op.
+        await AzExtFsExtra.writeFile(path.join(scriptsPath, 'triggers.sh'), `if [[ -n "$flagged" ]]; then\ncreate_trigger 'OnFlaggedEmail' 'OnFlaggedEmailV4'\nfi\n`);
+        await pruneConnectorSampleHookEntries(root, new Set(['OnFlaggedEmail']));
+        assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'triggers.sh')), `if [[ -n "$flagged" ]]; then\n:\nfi\n`);
     });
 
     test('detects TypeScript Poll bindings that use the DeliveryMode enum', () => {
