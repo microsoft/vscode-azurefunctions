@@ -11,6 +11,7 @@ import * as os from 'os';
 import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
 import { planInvocationChain } from '../../src/azureInvoke/httpInvocation';
 import { InvocationRunState } from '../../src/azureInvoke/invocationRunner/InvocationRunStatus';
+import { type RunState } from '../../src/azureInvoke/invocationRunner/RunState';
 import { type HttpInvocation } from '../../src/azureInvoke/models/azInvokeHttpSchema';
 import { accountChain, createInvoke, request, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
@@ -271,6 +272,76 @@ suite('Azure Invoke request chains', () => {
             await invoke.chainRunner.sendRequest(target, { saved: true });
             // Planning reads once per dependency edge, and the freshness check once per request.
             assert.ok(reads <= 4 * (invocations.length + 1), `Expected a linear number of definition reads, got ${reads}.`);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('releasing an invocation frees its run state and cancels its in-flight run', async () => {
+        const invoke = createInvoke();
+        const runState = () => (invoke.chainRunner as unknown as { state: RunState }).state;
+        const [source, target] = accountChain();
+        const slow = { id: 'slow-release', name: 'Slow release', request: request({ url: `${testServer.baseUrl}/slow` }) };
+        invoke.collection.replaceAll([source, target, slow]);
+        try {
+            await invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
+            invoke.chainRunner.getInvocationRunner(target.id);
+            invoke.chainRunner.release(target.id);
+            assert.strictEqual(invoke.chainRunner.getStatus(target.id), undefined);
+            assert.ok(!runState().outputs.has(target.id) && !runState().invocationRunners.has(target.id));
+            assert.ok(runState().outputs.has(source.id), 'Releasing one invocation freed another.');
+
+            // Releasing a prerequisite makes its dependents stale.
+            await invoke.chainRunner.sendRequest(target, { saved: true });
+            invoke.chainRunner.release(source.id);
+            await assert.rejects(invoke.chainRunner.sendRequest(target, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
+
+            // Releasing a running invocation cancels it and clears its reservation.
+            const started = new Promise<void>(resolve => testServer.server.once('request', () => resolve()));
+            const run = invoke.chainRunner.sendRequest(slow, { saved: true });
+            await started;
+            invoke.chainRunner.release(slow.id);
+            await assert.rejects(run, isUserCancelledError);
+            assert.strictEqual(runState().reservedIds.size, 0);
+            assert.strictEqual(invoke.chainRunner.getStatus(slow.id), undefined);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('cached outputs of invocations removed from the collection are dropped', async () => {
+        const invoke = createInvoke();
+        const first = { id: 'removed-output', name: 'Removed', request: request() };
+        const second = { id: 'kept-output', name: 'Kept', request: request() };
+        invoke.collection.replaceAll([first, second]);
+        const outputs = () => (invoke.chainRunner as unknown as { state: RunState }).state.outputs;
+        try {
+            await invoke.chainRunner.sendRequest(first, { saved: true });
+            await invoke.chainRunner.sendRequest(second, { saved: true });
+            invoke.collection.replaceAll([second]);
+            await invoke.chainRunner.sendRequest(second, { saved: true });
+            assert.deepStrictEqual([...outputs().keys()], [second.id]);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('a rerun prerequisite is not retained by its dependents, yet still makes them stale', async () => {
+        const invoke = createInvoke();
+        const [source, middle] = accountChain();
+        const last = { id: 'last-in-chain', name: 'Last', request: request({ dependsOn: [middle.id] }) };
+        invoke.collection.replaceAll([source, middle, last]);
+        const outputs = () => (invoke.chainRunner as unknown as { state: RunState }).state.outputs;
+        try {
+            await invoke.chainRunner.sendRequest(last, { saved: true, runDependencies: true });
+            const firstSource = outputs().get(source.id)!;
+            assert.deepStrictEqual([...outputs().get(middle.id)!.inputRunIds], [[source.id, firstSource.runId]]);
+
+            await invoke.chainRunner.sendRequest(source, { saved: true });
+            assert.notStrictEqual(outputs().get(source.id)!.runId, firstSource.runId);
+            assert.ok(![...outputs().values()].some(output => 'inputs' in output), 'Outputs still hold prerequisite outputs.');
+            // The middle output was built from the superseded run, so the last request cannot reuse it.
+            await assert.rejects(invoke.chainRunner.sendRequest(last, { saved: true }), invokeErrorPatterns.noSuccessfulPrerequisite);
         } finally {
             invoke.dispose();
         }

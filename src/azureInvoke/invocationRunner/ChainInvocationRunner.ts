@@ -66,6 +66,7 @@ export class ChainInvocationRunner implements vscode.Disposable {
      */
     public async sendRequest(invocation: HttpInvocation, options: InvocationRunOptions = {}): Promise<AzInvokeHttpResponse> {
         const state = this.state;
+        this.pruneOutputs(state);
 
         // ---- Accept or reject the run ----
 
@@ -131,6 +132,7 @@ export class ChainInvocationRunner implements vscode.Disposable {
             attempted.add(item.id);
             // This attempt replaces the previous one, so its old output must not feed dependents, even if it fails early.
             state.outputs.delete(item.id);
+            // Outputs bound into this request. Only their run IDs are cached, so superseded responses are not retained.
             let inputs = new Map<string, RunOutput>();
             let resolvedRequest = item.request;
 
@@ -192,7 +194,13 @@ export class ChainInvocationRunner implements vscode.Disposable {
 
             // Cache a successful result for dependents and later Sends.
             if (isSuccessStatus(response.status)) {
-                state.outputs.set(item.id, { request: resolvedRequest, response, definition: JSON.stringify(item.request), inputs });
+                state.outputs.set(item.id, {
+                    request: resolvedRequest,
+                    response,
+                    definition: JSON.stringify(item.request),
+                    runId: ++state.lastRunId,
+                    inputRunIds: new Map([...inputs].map(([sourceId, source]) => [sourceId, source.runId])),
+                });
             }
 
             return response;
@@ -255,6 +263,31 @@ export class ChainInvocationRunner implements vscode.Disposable {
         this.onDidChangeStatusEmitter.fire();
     }
 
+    /**
+     * Frees everything held for one invocation, such as when its draft closes: cancels its in-flight run,
+     * disposes its runner, and forgets its output and status. Dependents that used its output become stale.
+     */
+    public release(id: string): void {
+        const state = this.state;
+        state.invocationRunners.get(id)?.dispose();
+        state.invocationRunners.delete(id);
+        state.outputs.delete(id);
+        state.statuses.delete(id);
+        this.pruneOutputs(state);
+        this.onDidChangeStatusEmitter.fire();
+    }
+
+    /**
+     * Drops cached outputs whose invocation is no longer in the collection, so removed requests keep no response bodies.
+     */
+    private pruneOutputs(state: RunState): void {
+        for (const id of state.outputs.keys()) {
+            if (!this.collection.get(id)) {
+                state.outputs.delete(id);
+            }
+        }
+    }
+
     public dispose(): void {
         this.clear();
         this.onDidChangeStatusEmitter.dispose();
@@ -308,8 +341,8 @@ export class ChainInvocationRunner implements vscode.Disposable {
             !output || !invocation ||
             // The saved template changed since this output was produced.
             output.definition !== JSON.stringify(copyInvocation(invocation).request) ||
-            // A prerequisite was rerun or went stale. Compared by identity, so a rerun invalidates dependents even if it returned the same data.
-            [...output.inputs].some(([sourceId, source]) => this.getOutput(state, sourceId, checked) !== source)
+            // A prerequisite was rerun or went stale. Compared by run ID, so a rerun invalidates dependents even if it returned the same data.
+            [...output.inputRunIds].some(([sourceId, runId]) => this.getOutput(state, sourceId, checked)?.runId !== runId)
         ) {
             state.outputs.delete(id);
             output = undefined;
