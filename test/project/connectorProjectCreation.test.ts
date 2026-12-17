@@ -149,6 +149,30 @@ suite('Connector project batch creation', () => {
         });
     }
 
+    for (const [operationId, keepsStarterSetting] of [['FirstEvent', false], ['Generic', true]] as const) {
+        test(`${keepsStarterSetting ? 'keeps' : 'removes'} the starter trigger configuration setting when ${keepsStarterSetting ? 'a generated binding uses it' : 'unused'}`, async () => {
+            await AzExtFsExtra.writeFile(path.join(source, 'host.json'), '{"version":"2.0"}');
+            await AzExtFsExtra.ensureDir(path.join(source, 'src', 'functions'));
+            await AzExtFsExtra.writeFile(path.join(source, 'src', 'functions', 'generic.ts'), `import { app, DeliveryMode } from '@azure/functions';
+app.connectorTrigger('OnGenericConnectorEvent', { deliveryMode: DeliveryMode.Poll, connection: 'ConnectorNamespace', triggerConfigName: '%GenericTriggerConfigName%', handler: async () => {} });
+`);
+            await AzExtFsExtra.writeJSON(path.join(source, 'package.json'), { name: 'generic' });
+            const sampleValues = { FUNCTIONS_WORKER_RUNTIME: 'node', UserSetting: 'kept', GenericTriggerConfigName: '<placeholder>' };
+            await AzExtFsExtra.writeJSON(path.join(source, 'local.settings.json'), { IsEncrypted: false, Values: sampleValues });
+            await AzExtFsExtra.writeJSON(path.join(source, 'local.settings.example.json'), { IsEncrypted: false, Values: sampleValues });
+
+            await materializeGenericConnectorTriggerProject(source, ProjectLanguage.TypeScript, { connectorId: 'custom', operationIds: [operationId] });
+
+            const bindings = await findPollingConnectorBindings(source);
+            assert.deepStrictEqual(bindings.map(binding => binding.functionName), [operationId]);
+            for (const fileName of ['local.settings.json', 'local.settings.example.json']) {
+                const settings = await AzExtFsExtra.readJSON<{ Values: Record<string, string> }>(path.join(source, fileName));
+                assert.strictEqual(settings.Values.UserSetting, 'kept');
+                assert.strictEqual('GenericTriggerConfigName' in settings.Values, keepsStarterSetting);
+            }
+        });
+    }
+
     test('uses the Python webhook handler mapped by a shared sample deployment helper', async function () {
         this.timeout(30_000);
         const handler = `import azure.functions as func
