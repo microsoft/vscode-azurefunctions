@@ -21,6 +21,8 @@ export class RunState {
     public readonly reservedIds = new Set<string>();
     /** Latest run status per invocation ID. An ID without an entry has not run since the collection was opened. */
     public readonly statuses = new Map<string, InvocationRunStatus>();
+    /** Last run ID handed out. Each cached output gets the next one, so a rerun is detectable without holding the older output. */
+    public lastRunId = 0;
 }
 
 /**
@@ -32,7 +34,14 @@ export interface RunOutput extends HttpInvocationResult {
      */
     definition: string;
     /**
-     * Prerequisite results this run used, by ID, including ordering-only ones. Rerunning any of them makes this result stale.
+     * Identifies this run among all cached outputs in the run state. Increases with every cached run, so a rerun
+     * always gets a different ID, even when it returned identical data.
      */
-    inputs: Map<string, RunOutput>;
+    runId: number;
+    /**
+     * Run ID of each prerequisite output this run used, by invocation ID, including ordering-only ones.
+     * Holds IDs rather than outputs, so a superseded prerequisite's response can be freed.
+     * If any prerequisite now has a different run ID or no output, this result is stale.
+     */
+    inputRunIds: Map<string, number>;
 }
