@@ -21,11 +21,11 @@ const syntheticPassword = 'Example-{{guid}}-Aa1!';
  * Finds the first likely literal credential, including in disabled rows.
  * This is not a general-purpose secret scanner.
  */
-export function findCollectionExportCredential(invocations: readonly HttpInvocation[]): { location: string; invocationNumber: number } | undefined {
-    for (const [index, invocation] of invocations.entries()) {
+export function findCollectionExportCredential(invocations: readonly HttpInvocation[]): { location: string; invocation: HttpInvocation } | undefined {
+    for (const invocation of invocations) {
         const location = findCredentialLocation(invocation.request);
         if (location) {
-            return { location, invocationNumber: index + 1 };
+            return { location, invocation };
         }
     }
     return undefined;
