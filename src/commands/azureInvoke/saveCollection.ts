@@ -26,10 +26,15 @@ export async function saveCollectionFile(context: IActionContext, invocations: r
     const content = serializeInvocationCollection(invocations);
     const credential = findCollectionExportCredential(invocations);
     if (credential) {
+        // Name the invocation as the Invoke view shows it. Collection order differs from tree order when folders exist.
+        const { name, group } = credential.invocation;
+        const invocationLabel = group ?
+            localize('azureInvoke.collectionCredentialGroupedInvocation', '"{0}" in folder "{1}"', name, group) :
+            localize('azureInvoke.collectionCredentialInvocation', '"{0}"', name);
         await context.ui.showWarningMessage(
             localize('azureInvoke.collectionCredentialWarning',
-                'Possible credentials detected in {0} in invocation {1}. Saving writes these values in plain text, even in disabled fields. Cancel to remove them or replace them with request bindings before committing or sharing the file.',
-                credential.location, credential.invocationNumber),
+                'Possible credentials detected in {0} of invocation {1}. Saving writes these values in plain text, even in disabled fields. Cancel to remove them or replace them with request bindings before committing or sharing the file.',
+                credential.location, invocationLabel),
             { modal: true, stepName: 'confirmSaveInvocationCollection' },
             { title: localize('azureInvoke.saveCollectionAnyway', 'Save Anyway') },
         );
