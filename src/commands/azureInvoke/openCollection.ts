@@ -11,9 +11,9 @@ import { ext } from '../../extensionVariables';
 import { localize } from '../../localize';
 
 export async function openCollection(context: IActionContext, uri?: unknown): Promise<void> {
-    if (ext.invocationCollection.list().length) {
+    if (ext.invocationCollection.list().length || ext.invocationEditorManager.size) {
         await context.ui.showWarningMessage(
-            localize('azureInvoke.replaceCollection', 'Opening a collection replaces the current session collection. Invocations not exported to a collection file will be lost.'),
+            localize('azureInvoke.replaceCollection', 'Opening a collection replaces the current session collection and closes its request tabs. Unsaved edits and invocations not exported to a collection file will be lost.'),
             { modal: true, stepName: 'confirmOpenInvocationCollection' },
             { title: localize('azureInvoke.openCollectionConfirm', 'Open Collection') },
         );
@@ -21,6 +21,7 @@ export async function openCollection(context: IActionContext, uri?: unknown): Pr
 
     const collection = await openCollectionFile(context, uri instanceof vscode.Uri ? uri : undefined);
 
+    ext.invocationEditorManager.closeAll();
     ext.chainInvocationRunner.clear();
     ext.invocationCollection.replaceAll(collection);
 }
