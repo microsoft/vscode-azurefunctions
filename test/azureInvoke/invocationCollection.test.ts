@@ -285,11 +285,11 @@ suite('Azure Invoke collection and tree', () => {
         const sampleSecret = 'example-only-secret';
         const ui = new TestUserInput(vscode);
         context.ui = ui;
-        const cleanInvocation = { ...invocation(), id: 'health-check', request: request() };
+        const cleanInvocation = { ...invocation(), id: 'health-check', name: 'Health check', request: request() };
         const cancelledContext = await createTestActionContext();
         cancelledContext.ui.showWarningMessage = async (message) => {
             assert.match(message, collectionErrorPatterns.credentialExport);
-            assert.ok(message.includes('invocation 2'));
+            assert.ok(message.includes(`invocation "${invocation().name}"`));
             assert.ok(!message.includes(sampleSecret));
             throw new UserCancelledError();
         };
@@ -329,7 +329,22 @@ suite('Azure Invoke collection and tree', () => {
 
     test('detects JSON body credentials regardless of Content-Type', () => {
         const textBody = request({ method: 'POST', headers: [{ name: 'Content-Type', value: 'text/plain' }], body: '{"password":"hunter2"}' });
-        assert.deepStrictEqual(findCollectionExportCredential([{ ...invocation(), request: textBody }]), { location: 'Body', invocationNumber: 1 });
+        const saved = { ...invocation(), request: textBody };
+        assert.deepStrictEqual(findCollectionExportCredential([saved]), { location: 'Body', invocation: saved });
+    });
+
+    test('names the grouped invocation with credentials, not its collection position', async () => {
+        // The tree lists the ungrouped invocation first, so a storage-order number would point at the clean request.
+        const leaky = { ...invocation(), id: 'leaky', name: 'Create order', group: 'Orders' };
+        const clean = { ...invocation(), id: 'clean', name: 'Health check', request: request() };
+        const context = await createTestActionContext();
+        let warning: string | undefined;
+        context.ui.showWarningMessage = async (message) => {
+            warning = message;
+            throw new UserCancelledError();
+        };
+        await assert.rejects(saveCollectionFile(context, [leaky, clean], vscode.Uri.file(path.join(os.tmpdir(), 'unused.json'))), isUserCancelledError);
+        assert.ok(warning?.includes('invocation "Create order" in folder "Orders"'), warning);
     });
 
     test('exports credential bindings and generated test passwords without resolving them', async () => {
