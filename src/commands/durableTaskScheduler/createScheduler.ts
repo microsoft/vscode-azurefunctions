@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type ILocationWizardContext, type IResourceGroupWizardContext, LocationListStep, ResourceGroupCreateStep, ResourceGroupListStep } from "@microsoft/vscode-azext-azureutils";
+import { type ILocationWizardContext, type IResourceGroupWizardContext, LocationListStep, ResourceGroupCreateStep, ResourceGroupListStep, VerifyProvidersStep } from "@microsoft/vscode-azext-azureutils";
 import { AzureWizard, AzureWizardExecuteStepWithActivityOutput, AzureWizardPromptStep, createSubscriptionContext, type ExecuteActivityContext, type ExecuteActivityOutput, type IActionContext, type IAzureQuickPickItem, type ISubscriptionActionContext, subscriptionExperience } from "@microsoft/vscode-azext-utils";
 import { type AzureSubscription } from "@microsoft/vscode-azureresources-api";
 import { type Progress } from "vscode";
@@ -15,7 +15,6 @@ import { type DurableTaskSchedulerClient, DurableTaskSchedulerSku } from "../../
 import { type DurableTaskSchedulerDataBranchProvider } from "../../tree/durableTaskScheduler/DurableTaskSchedulerDataBranchProvider";
 import { createActivityContext } from "../../utils/activityUtils";
 import { withCancellation } from "../../utils/cancellation";
-import { DurableTaskProviderRegisterStep } from "./DurableTaskProviderRegisterStep";
 import { SchedulerNamingStep } from "./SchedulerNamingStep";
 
 interface ICreateSchedulerContext extends ISubscriptionActionContext, ILocationWizardContext, IResourceGroupWizardContext, ExecuteActivityContext {
@@ -114,7 +113,7 @@ export function createSchedulerCommandFactory(dataBranchProvider: DurableTaskSch
                 hideStepCount: true,
                 promptSteps,
                 executeSteps: [
-                    new DurableTaskProviderRegisterStep(),
+                    new VerifyProvidersStep([DurableTaskProvider]),
                     new ResourceGroupCreateStep(),
                     new SchedulerCreationStep(schedulerClient)
                 ],
