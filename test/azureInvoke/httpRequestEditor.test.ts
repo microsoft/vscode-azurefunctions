@@ -8,7 +8,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
 import { getTestApi } from '../utils/testApiAccess';
-import { createInvoke, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
+import { createInvoke, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 
 suite('Azure Invoke request editor', () => {
     useInvokeTestServer();
@@ -74,6 +74,43 @@ suite('Azure Invoke request editor', () => {
         } finally {
             editors.forEach(editor => editor.panel.dispose());
             handler.dispose();
+            invoke.dispose();
+        }
+    });
+
+    test('keeps CRLF line endings in a saved multipart body', async () => {
+        const extensionContext = (await getTestApi()).extensionVariables.getContext();
+        assert.ok(extensionContext);
+        const invoke = createInvoke();
+        const multipartBody = '--boundary\r\nContent-Disposition: form-data; name="field"\r\n\r\nvalue\r\n--boundary--\r\n';
+        const saved = {
+            id: 'multipart', name: 'Upload',
+            request: request({ method: 'POST', headers: [{ name: 'Content-Type', value: 'multipart/form-data; boundary=boundary' }], body: multipartBody }),
+        };
+        invoke.collection.save(saved);
+        const editor = new InvocationEditor(extensionContext, saved, true, updated => invoke.collection.save(updated));
+        try {
+            // An unrelated edit saves the body exactly as opened.
+            await runEditorScript(editor, `
+                document.querySelector('#url').value = '${testServer.baseUrl}/upload';
+                document.querySelector('#url').dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+            `);
+            assert.strictEqual(invoke.collection.get('multipart')?.request.url, `${testServer.baseUrl}/upload`);
+            assert.strictEqual(invoke.collection.get('multipart')?.request.body, multipartBody);
+
+            // Editing the body keeps its CRLF line endings.
+            await runEditorScript(editor, `
+                const body = document.querySelector('#body');
+                body.value = body.value.replace('value', 'edited');
+                body.dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+            `);
+            assert.strictEqual(invoke.collection.get('multipart')?.request.body, multipartBody.replace('value', 'edited'));
+        } finally {
+            editor.panel.dispose();
             invoke.dispose();
         }
     });
