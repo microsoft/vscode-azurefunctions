@@ -20,7 +20,7 @@ Azure Invoke is a framework for testing REST APIs and Azure Functions triggers i
 - **Invocation runner**: `src/azureInvoke/invocationRunner/InvocationRunner.ts`. One invocation's single in-flight request: send, cancel, and the latest started/result messages. The chain runner keeps one per invocation and shares it with that invocation's editor, so a run shows live in an open tab and Cancel in the tab stops it.
 - **Shared models**: `src/azureInvoke/models/` holds the saved schema and other models shared with the webview bundle. `collectionSchema.ts` and `azInvokeHttpSchema.ts` export the current collection and HTTP invocation schemas, limits, and types, which they take from versioned files such as `azInvokeHttpSchemaV1.ts`. `azInvokeHttpRunModel.ts` defines HTTP run results and messages, which are never saved. See [Collection file versioning](#collection-file-versioning). `src/webviews/azureInvoke/shared/invocationEditorProtocol.ts` holds the editor's webview messages, configuration, and labels.
 - **Trigger execution**: `src/azureInvoke/triggers/http/` contains HTTP-specific execution code. `validateRequestTemplate.ts` checks templates before prerequisites run; `resolveRequestBindings.ts` fills in values at send time. They share placeholder, URL authority, and JSON body rules in `requestTemplateRules.ts`. Preflight and transport use `prepareAzInvokeHttpRequest.ts` to validate the request and assemble its URL and headers. `sendHttpRequest.ts` enforces loopback at send time and handles transport errors. Add sibling folders as new triggers ship.
-- **Editor manager**: `src/webviews/azureInvoke/extension/InvocationEditorManager.ts`. The open editor tabs, at most one per invocation. Wires each tab's Save to the collection and Send to the chain runner.
+- **Editor manager**: `src/webviews/azureInvoke/extension/InvocationEditorManager.ts`. The open editor tabs, at most one per invocation. Wires each tab's Save to the collection and Send to the chain runner, and refreshes dependency pickers when the collection changes.
 - **Editor**: `src/webviews/azureInvoke/extension/InvocationEditor.ts`. One webview tab. Handles `ready`, `sendRequest`, `abortRequest`, `saveRequest`, `renameRequest` messages. Receives save/send as callbacks; does not import the collection or runners.
 - **Tree**: `src/tree/azureInvoke/`. `AzureInvokeTreeDataProvider` only builds root items and refreshes on collection or status changes. `InvocationItem` and `InvocationGroupItem` render themselves.
 - **Commands**: `src/commands/azureInvoke/`. `(context, node?)` functions using `ext.invocationCollection`, `ext.chainInvocationRunner`, `ext.invocationEditorManager` (set in `src/extension.ts`). `openCollection.ts` and `saveCollection.ts` also own their file dialogs and confirmations.
@@ -36,7 +36,9 @@ Opening a collection file: confirm, close all editors, clear the chain runner, r
 
 A binding has a variable `name`, a source invocation ID `sourceId`, and a selector `pointer`. It supplies a value for `{{name}}` from the source invocation's result.
 
-Each binding makes its `sourceId` a prerequisite because the request needs that result. There's no need to list the same ID in `dependsOn`. Use `dependsOn` when a request needs to wait for another invocation without reading its output. `getRequestDependencies` combines both sources into one list of unique prerequisite IDs for the chain planner.
+Each binding makes its `sourceId` a prerequisite because the request needs that result. `dependsOn` lists prerequisites in run order, with or without bindings. `getRequestDependencies` combines both into one list of unique prerequisite IDs for the chain planner: `dependsOn` first, then binding sources it doesn't list. A prerequisite's own prerequisites still run before it.
+
+The editor's Dependencies tab shows one ordered list of requests. Each request in it holds the variables filled from it. Saving writes the whole list to `dependsOn` in display order, so the order users see, including after drag and drop, is the run order. Each variable is saved as a binding, a name plus a selector, and never as the value it resolves to.
 
 Binding names are case-sensitive and use 1 to 64 ASCII letters, digits, underscores, or hyphens. A digit can come first, but a hyphen cannot. For example, `{{2fa-code}}` is valid. These names are local aliases, so they do not have to match the field names in the API response. `guid` is reserved.
 
@@ -64,7 +66,7 @@ Selectors can walk object properties and array indexes, such as `/body/items/0/i
 
 For example, if `get-account` returns `{"active":false}`, a dependent request can bind `{"name":"active","sourceId":"get-account","pointer":"/body/active"}`. Its body template `{"active":"{{active}}","label":"active={{active}}"}` resolves to `{"active":false,"label":"active=false"}`.
 
-**Send** reuses current successful prerequisite outputs. With `runDependencies: true`, `sendRequest` reruns the prerequisites. The chain runner owns freshness checks and blocks a dependent request if a prerequisite has no current successful result. The resolver returns a new request and never writes substituted values back into the saved template.
+**Send** reuses current successful prerequisite outputs. **Run chain** reruns the prerequisites. The chain runner owns freshness checks and blocks a dependent request if a prerequisite has no current successful result. The resolver returns a new request and never writes substituted values back into the saved template.
 
 ## Rules
 
