@@ -201,7 +201,8 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
 
     // ---- Body ----
     const body = getElement<HTMLTextAreaElement>('#body');
-    body.value = configuration.request.body;
+    const openedBody = configuration.request.body;
+    body.value = openedBody;
 
     /**
      * Disables the body for GET and HEAD, which never send one, and shows a hint explaining why.
@@ -228,7 +229,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
             url: getElement<HTMLInputElement>('#url').value,
             query: query.read(),
             headers: headers.read(),
-            body: body.value,
+            body: restoreLineEndings(body.value, openedBody),
             ...(bindings ? { bindings } : {}),
             ...(dependsOn ? { dependsOn } : {}),
         };
@@ -392,4 +393,15 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
 
     // Tell the extension the view is listening, so it replays any run in progress.
     api.postMessage({ command: 'ready' });
+}
+
+/**
+ * Restores the CRLF line endings that a textarea turns into LF, so saving an unrelated edit can't break a multipart body.
+ * An unchanged body is returned exactly as opened. An edited body uses CRLF if the opened body did.
+ */
+function restoreLineEndings(text: string, openedText: string): string {
+    if (text === openedText.replace(/\r\n?/g, '\n')) {
+        return openedText;
+    }
+    return openedText.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text;
 }
