@@ -237,13 +237,15 @@ function parseShellArrayElements(inner: string): { text: string; name: string }[
     }
 }
 
+const shellListPattern = /^([ \t]*)(\w+)(\+?=)\(([^\r\n]*)\)([ \t]*)$/gm;
+
 /**
  * Removes removed names from single-line Bash arrays: bare names such as `optional=(Name Other)` and
  * trigger entries such as `triggers+=("Name|operation|parameters" ...)`. Arrays containing any other
  * element are left unchanged. Emptied arrays stay valid Bash.
  */
 function removeShellListItems(content: string, names: ReadonlySet<string>): string {
-    return content.replace(/^([ \t]*)(\w+)(\+?=)\(([^\r\n]*)\)([ \t]*)$/gm, (line, indent: string, variable: string, operator: string, inner: string, trailing: string) => {
+    return content.replace(shellListPattern, (line, indent: string, variable: string, operator: string, inner: string, trailing: string) => {
         const elements = parseShellArrayElements(inner);
         const remaining = elements?.filter(element => !names.has(element.name));
         if (!elements || !remaining || remaining.length === elements.length) {
@@ -274,7 +276,15 @@ function removeHookEntries(content: string, extension: string, names: Iterable<s
 }
 
 function countHookEntries(content: string): number {
-    return getHookEntryPatterns('[A-Za-z_]\\w*').reduce((count, pattern) => count + (content.match(pattern)?.length ?? 0), 0);
+    const anyName = '[A-Za-z_]\\w*';
+    const lineEntries = [...getHookEntryPatterns(anyName), getPowerShellAppendPattern(anyName)]
+        .reduce((count, pattern) => count + (content.match(pattern)?.length ?? 0), 0);
+    let inlineEntries = 0;
+    for (const [, , , , inner] of content.matchAll(shellListPattern)) {
+        // Bare names can occur in auxiliary arrays that do not register triggers.
+        inlineEntries += parseShellArrayElements(inner)?.filter(element => element.text.startsWith('"')).length ?? 0;
+    }
+    return lineEntries + inlineEntries;
 }
 
 /**

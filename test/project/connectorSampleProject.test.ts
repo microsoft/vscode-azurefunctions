@@ -748,6 +748,23 @@ optionalFunctions=(OnNewEmail)
         assert.strictEqual(await AzExtFsExtra.readFile(path.join(scriptsPath, 'triggers.sh')), `if [[ -n "$flagged" ]]; then\n:\nfi\n`);
     });
 
+    for (const [shape, fileName, hook] of [
+        ['an inline Bash array', 'postdeploy.sh', `triggers=("OnFlaggedEmail|OnFlaggedEmailV4|[]")\noptionalFunctions=(OnNewEmail)\n`],
+        ['a Bash append', 'postdeploy.sh', `triggers=()\ntriggers+=("OnFlaggedEmail|OnFlaggedEmailV4|[]")\n`],
+        ['a PowerShell hashtable append', 'postdeploy.ps1', `$triggers = @()\n$triggers += @{ functionName = 'OnFlaggedEmail'; operationName = 'OnFlaggedEmailV4' }\n`],
+    ]) {
+        test(`keeps the only webhook trigger in ${shape}`, async () => {
+            const file = path.join(root, 'infra', fileName);
+            await AzExtFsExtra.writeFile(file, hook);
+
+            const prunable = await getPrunableConnectorSampleHookNames(root, ['OnFlaggedEmail']);
+            await pruneConnectorSampleHookEntries(root, prunable);
+
+            assert.deepStrictEqual([...prunable], []);
+            assert.strictEqual(await AzExtFsExtra.readFile(file), hook);
+        });
+    }
+
     test('detects TypeScript Poll bindings that use the DeliveryMode enum', () => {
         const bindings = getPollingConnectorBindings(`connectors.office365.onNewEmail('OnNewEmailPoll', {
     deliveryMode: DeliveryMode.Poll,
