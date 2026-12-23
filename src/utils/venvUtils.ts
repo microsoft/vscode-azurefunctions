@@ -40,20 +40,34 @@ export namespace venvUtils {
         }
     }
 
-    export function convertToVenvCommand(command: string, folderPath: string): string {
-        const terminal: Terminal = getTerminal(process.platform);
-        const venvName: string | undefined = getWorkspaceSetting<string>(pythonVenvSetting, folderPath);
-        if (venvName) {
-            return joinCommands(terminal, getVenvActivateCommand(venvName, terminal, process.platform), command);
-        } else {
-            return command;
+    /**
+     * A virtual environment must be a folder inside the project, e.g. ".venv" or "envs/py311"
+     */
+    export function isValidVenvName(venvName: string): boolean {
+        return /^[\w.-]+(?:[\\/][\w.-]+)*[\\/]?$/.test(venvName) && !venvName.split(/[\\/]/).includes('..');
+    }
+
+    export class InvalidVenvNameError extends Error {
+        constructor() {
+            super(localize('invalidVenvName', 'The setting "{0}.{1}" must be the relative path of a folder in your project, such as ".venv". Use only letters, numbers, ".", "_", "-", and path separators.', ext.prefix, pythonVenvSetting));
         }
     }
 
-    export function convertToVenvPythonCommand(command: string, venvName: string, platform: NodeJS.Platform): string {
-        const terminal: Terminal = getTerminal(platform);
-        const pythonPath: string = getVenvPath(venvName, 'python', platform, getPathJoin(terminal));
-        return `${pythonPath} -m ${command}`;
+    export function validateVenvName(venvName: string): void {
+        if (!isValidVenvName(venvName)) {
+            throw new InvalidVenvNameError();
+        }
+    }
+
+    /**
+     * Returns a command line that activates the virtual environment and then runs `command` with `args`.
+     * Activation has to run in the task's shell, after the shell's startup files have set PATH.
+     */
+    export function getVenvCommandLine(venvName: string, command: string, args: string[], platform: NodeJS.Platform = process.platform, shell: string = vscode.env.shell): string {
+        validateVenvName(venvName);
+        const terminal: Terminal = getTerminal(platform, shell);
+        const commandLine: string = [quoteForShell(command, terminal, true), ...args.map(arg => quoteForShell(arg, terminal, false))].join(' ');
+        return joinCommands(terminal, getVenvActivateCommand(venvName, terminal, platform), commandLine);
     }
 
     export function getVenvPythonPath(projectPath: string, venvName: string, platform: NodeJS.Platform = process.platform): string {
@@ -62,6 +76,7 @@ export namespace venvUtils {
     }
 
     export async function runCommandInVenv(command: string, venvName: string, folderPath: string): Promise<void> {
+        validateVenvName(venvName);
         // child_process uses cmd or bash, not PowerShell
         const terminal: Terminal = process.platform === 'win32' ? Terminal.cmd : Terminal.bash;
         command = joinCommands(terminal, getVenvActivateCommand(venvName, terminal, process.platform), command);
@@ -69,6 +84,10 @@ export namespace venvUtils {
     }
 
     export async function venvExists(venvName: string, rootFolder: string): Promise<boolean> {
+        if (!isValidVenvName(venvName)) {
+            return false;
+        }
+
         const venvPath: string = path.join(rootFolder, venvName);
         if (await AzExtFsExtra.pathExists(venvPath)) {
             if (await AzExtFsExtra.isDirectory(venvPath)) {
@@ -81,17 +100,33 @@ export namespace venvUtils {
         return false;
     }
 
-    function getTerminal(platform: NodeJS.Platform): Terminal {
+    function getTerminal(platform: NodeJS.Platform, shell: string): Terminal {
         if (platform === 'win32') {
-            if (/(powershell|pwsh)/i.test(vscode.env.shell)) {
+            if (/(powershell|pwsh)/i.test(shell)) {
                 return Terminal.powerShell;
-            } else if (/bash/i.test(vscode.env.shell)) {
+            } else if (/bash/i.test(shell)) {
                 return Terminal.bash;
             } else {
                 return Terminal.cmd;
             }
         } else {
             return Terminal.bash;
+        }
+    }
+
+    function quoteForShell(value: string, terminal: Terminal, isCommand: boolean): string {
+        if (/^[\w./\\:=@+,-]+$/.test(value)) {
+            return value;
+        }
+
+        switch (terminal) {
+            case Terminal.bash:
+                return `'${value.replace(/'/g, `'\\''`)}'`;
+            case Terminal.powerShell:
+                // A quoted string is an expression in PowerShell, so it needs the call operator to run as a command
+                return `${isCommand ? '& ' : ''}'${value.replace(/'/g, "''")}'`;
+            default:
+                return `"${value}"`;
         }
     }
 

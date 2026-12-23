@@ -8,7 +8,7 @@ import * as path from 'path';
 import * as process from 'process';
 import { ShellExecution, Task, TaskScope, workspace, type CancellationToken, type ShellExecutionOptions, type TaskDefinition, type TaskProvider, type WorkspaceFolder } from 'vscode';
 import { tryGetFunctionProjectRoot } from '../commands/createNewProject/verifyIsProject';
-import { ConnectionKey, ProjectLanguage, buildNativeDeps, extInstallCommand, func, hostStartCommand, packCommand, projectLanguageSetting } from '../constants';
+import { ConnectionKey, ProjectLanguage, buildNativeDeps, extInstallCommand, func, hostStartCommand, packCommand, projectLanguageSetting, pythonVenvSetting } from '../constants';
 import { getLocalSettingsConnectionString } from '../funcConfig/local.settings';
 import { getFuncCliPath } from '../funcCoreTools/getFuncCliPath';
 import { getWorkerPidFileArgs, getWorkerPidFilePath } from '../funcCoreTools/jsonOutputFile';
@@ -160,17 +160,11 @@ export class FuncTaskProvider implements TaskProvider {
             }
         }
 
-        let execution: ShellExecution;
-        if (language === ProjectLanguage.Python) {
-            // Python requires chaining venv activation with the func command via shell operators (&&, ;),
-            // so we must use the string-based ShellExecution form
-            let commandLine = `${funcCliPath} ${allArgs.join(' ')}`;
-            commandLine = venvUtils.convertToVenvCommand(commandLine, folder.uri.fsPath);
-            execution = new ShellExecution(commandLine, options);
-        } else {
-            // Use the arg-list form so VS Code handles proper quoting/escaping
-            execution = new ShellExecution(funcCliPath, allArgs, options);
-        }
+        const venvName: string | undefined = language === ProjectLanguage.Python ? getWorkspaceSetting<string>(pythonVenvSetting, folder.uri.fsPath) : undefined;
+        const execution: ShellExecution = venvName ?
+            // The venv has to be activated in the task's shell, so this needs a command line instead of command and args
+            new ShellExecution(venvUtils.getVenvCommandLine(venvName, funcCliPath, allArgs), options) :
+            new ShellExecution(funcCliPath, allArgs, options);
 
         definition = definition || { type: func, command };
         return new Task(definition, folder, command, func, execution, problemMatcher);

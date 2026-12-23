@@ -8,13 +8,14 @@ import { maskUserInfo, parseError, type IActionContext } from "@microsoft/vscode
 import * as semver from 'semver';
 import * as vscode from 'vscode';
 import { type ISetConnectionSettingContext } from '../commands/appSettings/connectionSettings/ISetConnectionSettingContext';
-import { CodeAction, ConnectionKey, DurableBackend, localSettingsFileName, projectLanguageModelSetting, projectLanguageSetting, workerRuntimeKey } from "../constants";
+import { CodeAction, ConnectionKey, DurableBackend, ProjectLanguage, localSettingsFileName, projectLanguageModelSetting, projectLanguageSetting, pythonVenvSetting, workerRuntimeKey } from "../constants";
 import { MismatchBehavior, getLocalSettingsConnectionString, setLocalAppSetting } from "../funcConfig/local.settings";
 import { getLocalFuncCoreToolsVersion } from '../funcCoreTools/getLocalFuncCoreToolsVersion';
 import { validateFuncCoreToolsInstalled } from '../funcCoreTools/validateFuncCoreToolsInstalled';
 import { localize } from '../localize';
 import { durableUtils } from '../utils/durableUtils';
 import { isPythonV2Plus } from '../utils/programmingModelUtils';
+import { venvUtils } from '../utils/venvUtils';
 import { getDebugConfigs, isDebugConfigEqual } from '../vsCodeConfig/launch';
 import { getWorkspaceSetting, tryGetFunctionsWorkerRuntimeForProject } from "../vsCodeConfig/settings";
 import { ConnectorTriggerF5SetupError } from './connectorNamespace/connectorTriggerF5Setup';
@@ -69,6 +70,14 @@ export async function preDebugValidate(actionContext: IActionContext, debugConfi
                 context.telemetry.properties.lastValidateStep = 'workerRuntime';
                 await validateWorkerRuntime(context, projectLanguage, context.projectPath);
 
+                if (projectLanguage === ProjectLanguage.Python) {
+                    context.telemetry.properties.lastValidateStep = 'pythonVenv';
+                    const venvName: string | undefined = getWorkspaceSetting(pythonVenvSetting, workspace.uri.fsPath);
+                    if (venvName) {
+                        venvUtils.validateVenvName(venvName);
+                    }
+                }
+
                 if (hostTarget.hostTaskTargetsProject) {
                     context.telemetry.properties.lastValidateStep = 'connectorNamespace';
                     await validateConnectorNamespacePreDebug(context, context.projectPath, undefined, {
@@ -110,6 +119,10 @@ export async function preDebugValidate(actionContext: IActionContext, debugConfi
         } else if (error instanceof ConnectorTriggerF5SetupError) {
             shouldContinue = false;
             context.telemetry.properties.preDebugValidateError = error.code;
+            await vscode.window.showErrorMessage(error.message, { modal: true });
+        } else if (error instanceof venvUtils.InvalidVenvNameError) {
+            shouldContinue = false;
+            context.telemetry.properties.preDebugValidateError = 'invalidPythonVenv';
             await vscode.window.showErrorMessage(error.message, { modal: true });
         } else {
             // Don't block debugging for "unexpected" errors. The func cli might still work
