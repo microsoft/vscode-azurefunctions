@@ -161,7 +161,7 @@ export function disposeFuncHostTaskEmitters(): void {
 export const buildPathToWorkspaceFolderMap = new Map<string, vscode.WorkspaceFolder>();
 const defaultFuncPort: string = '7071';
 
-const funcCommandRegex: RegExp = /(func(?:\.exe)?)\s+host\s+start/i;
+const funcCommandRegex: RegExp = /(func(?:\.exe)?)["']?\s+host\s+start/i;
 
 export function isFuncHostTask(task: vscode.Task): boolean {
     const execution = task.execution as vscode.ShellExecution | undefined;
@@ -417,6 +417,13 @@ export async function getFuncPortFromTaskOrProject(context: IActionContext, func
             const match = funcTask.execution?.commandLine?.match(/\s+(?:"|'|)(?:-p|--port)(?:"|'|)\s+(?:"|'|)([0-9]+)/i);
             if (match) {
                 return match[1];
+            }
+
+            const args: string[] = (funcTask.execution.args ?? []).map(arg => typeof arg === 'string' ? arg : arg.value);
+            const portIndex: number = args.findIndex(arg => /^(?:-p|--port)$/i.test(arg));
+            const port: string | undefined = portIndex >= 0 ? args[portIndex + 1] : undefined;
+            if (port && /^[0-9]+$/.test(port)) {
+                return port;
             }
         }
 

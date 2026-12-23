@@ -13,6 +13,7 @@ import { PythonVenvCreateStep } from '../commands/createNewProject/pythonSteps/P
 import { pythonVenvSetting } from '../constants';
 import { ext } from '../extensionVariables';
 import { localize } from '../localize';
+import { venvUtils } from '../utils/venvUtils';
 import { getWorkspaceSetting, updateGlobalSetting } from './settings';
 
 export async function verifyPythonVenv(projectPath: string, context: IActionContext, version: FuncVersion): Promise<void> {
@@ -20,7 +21,10 @@ export async function verifyPythonVenv(projectPath: string, context: IActionCont
     if (getWorkspaceSetting<boolean>(settingKey)) {
 
         const venvName: string | undefined = getWorkspaceSetting(pythonVenvSetting, projectPath);
-        if (venvName && !await AzExtFsExtra.pathExists(path.join(projectPath, venvName))) {
+        if (venvName && !venvUtils.isValidVenvName(venvName)) {
+            context.telemetry.properties.verifyConfigResult = 'invalidVenvName';
+            void vscode.window.showWarningMessage(new venvUtils.InvalidVenvNameError().message);
+        } else if (venvName && !await AzExtFsExtra.pathExists(path.join(projectPath, venvName))) {
             context.telemetry.properties.verifyConfigPrompt = 'createVenv';
 
             const createVenv: vscode.MessageItem = { title: localize('createVenv', 'Create virtual environment') };

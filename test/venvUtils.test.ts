@@ -7,26 +7,16 @@ import { AzExtFsExtra } from '@microsoft/vscode-azext-utils';
 import { composeArgs, withArg } from '@microsoft/vscode-processutils';
 import * as assert from 'assert';
 import * as path from 'path';
-import { pythonVenvSetting } from '../src/constants';
 import { ext } from '../src/extensionVariables';
 import { cpUtils } from '../src/utils/cpUtils';
-import { delay } from '../src/utils/delay';
-import { getRandomHexString } from '../src/utils/fs';
 import { venvUtils } from '../src/utils/venvUtils';
-import { getGlobalSetting, updateGlobalSetting } from '../src/vsCodeConfig/settings';
 import { longRunningTestsEnabled, testFolderPath } from './global.test';
-import { runWithSetting } from './runWithSetting';
 
 suite('venvUtils', () => {
-    const command: string = 'do a thing';
     const venvName: string = '.venv';
     const testFolder: string = path.join(testFolderPath, 'venvUtils');
-    let oldVenvValue: string | undefined;
 
     suiteSetup(async function (this: Mocha.Context): Promise<void> {
-        oldVenvValue = getGlobalSetting(pythonVenvSetting);
-        await updateGlobalSetting(pythonVenvSetting, venvName);
-
         if (longRunningTestsEnabled) {
             this.timeout(60 * 1000);
             await AzExtFsExtra.ensureDir(testFolder);
@@ -38,10 +28,6 @@ suite('venvUtils', () => {
             }
             await cpUtils.executeCommand(ext.outputChannel, testFolder, pyAlias, composeArgs(withArg('-m', 'venv', venvName))());
         }
-    });
-
-    suiteTeardown(async () => {
-        await updateGlobalSetting(pythonVenvSetting, oldVenvValue);
     });
 
     test('getVenvPythonPath returns an unquoted Windows executable path with spaces', () => {
@@ -84,61 +70,53 @@ suite('venvUtils', () => {
         await venvUtils.runCommandInVenv('python --version', venvName, testFolder);
     });
 
-    test('convertToVenvCommand Windows powershell', async function (this: Mocha.Context): Promise<void> {
-        if (process.platform !== 'win32') {
-            this.skip();
+    test('isValidVenvName accepts relative folder paths', () => {
+        for (const name of ['.venv', 'venv', 'py-3.11_env', 'envs/py311', 'envs\\py311', '.venv/', './.venv']) {
+            assert.strictEqual(venvUtils.isValidVenvName(name), true, name);
         }
-        await runWithWindowsTerminal('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', () => {
-            assert.equal(venvUtils.convertToVenvCommand(command, testFolder), '.venv\\Scripts\\activate ; do a thing');
-            assert.equal(venvUtils.convertToVenvPythonCommand(command, venvName, 'win32'), '.venv\\Scripts\\python -m do a thing');
+    });
+
+    test('isValidVenvName rejects other values', () => {
+        for (const name of ['', '..', '../venv', 'envs/../../venv', '/opt/venv', '\\server\\venv', 'C:\\venv', 'my venv', 'venv;ls', 'venv && ls', '$(ls)', '`ls`', 'venv|ls', '%PATH%', '"venv"', 'venv\nls']) {
+            assert.strictEqual(venvUtils.isValidVenvName(name), false, name);
+        }
+    });
+
+    test('runCommandInVenv rejects an invalid venv name before running anything', async () => {
+        await assert.rejects(venvUtils.runCommandInVenv('python --version', '$(ls)', testFolder), venvUtils.InvalidVenvNameError);
+    });
+
+    const hostStart: string[] = ['host', 'start'];
+
+    for (const platform of ['darwin', 'linux'] as const) {
+        test(`getVenvCommandLine on ${platform}`, () => {
+            assert.strictEqual(venvUtils.getVenvCommandLine('.venv', 'func', hostStart, platform, '/bin/zsh'), '. .venv/bin/activate && func host start');
+            assert.strictEqual(venvUtils.getVenvCommandLine('envs/py311', "/Users/me/it's tools/func", [...hostStart, '--port', '7072'], platform, '/bin/zsh'),
+                ". envs/py311/bin/activate && '/Users/me/it'\\''s tools/func' host start --port 7072");
         });
+    }
+
+    test('getVenvCommandLine on Windows PowerShell', () => {
+        for (const shell of ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe']) {
+            assert.strictEqual(venvUtils.getVenvCommandLine('.venv', 'func', hostStart, 'win32', shell), '.venv\\Scripts\\activate ; func host start');
+            assert.strictEqual(venvUtils.getVenvCommandLine('.venv', "C:\\Program Files\\it's\\func.exe", hostStart, 'win32', shell),
+                ".venv\\Scripts\\activate ; & 'C:\\Program Files\\it''s\\func.exe' host start");
+        }
     });
 
-    test('convertToVenvCommand Windows pwsh', async function (this: Mocha.Context): Promise<void> {
-        if (process.platform !== 'win32') {
-            this.skip();
-        }
-        await runWithWindowsTerminal('C:\\Program Files\\PowerShell\\7\\pwsh.exe', () => {
-            assert.equal(venvUtils.convertToVenvCommand(command, testFolder), '.venv\\Scripts\\activate ; do a thing');
-            assert.equal(venvUtils.convertToVenvPythonCommand(command, venvName, 'win32'), '.venv\\Scripts\\python -m do a thing');
-        });
+    test('getVenvCommandLine on Windows cmd', () => {
+        const shell: string = 'C:\\Windows\\System32\\cmd.exe';
+        assert.strictEqual(venvUtils.getVenvCommandLine('.venv', 'func', hostStart, 'win32', shell), '.venv\\Scripts\\activate && func host start');
+        assert.strictEqual(venvUtils.getVenvCommandLine('.venv', 'C:\\Program Files\\func\\func.exe', hostStart, 'win32', shell),
+            '.venv\\Scripts\\activate && "C:\\Program Files\\func\\func.exe" host start');
     });
 
-    test('convertToVenvCommand Windows cmd', async function (this: Mocha.Context): Promise<void> {
-        if (process.platform !== 'win32') {
-            this.skip();
-        }
-        await runWithWindowsTerminal('C:\\Windows\\System32\\cmd.exe', () => {
-            assert.equal(venvUtils.convertToVenvCommand(command, testFolder), '.venv\\Scripts\\activate && do a thing');
-            assert.equal(venvUtils.convertToVenvPythonCommand(command, venvName, 'win32'), '.venv\\Scripts\\python -m do a thing');
-        });
+    test('getVenvCommandLine on Windows Git Bash', () => {
+        assert.strictEqual(venvUtils.getVenvCommandLine('.venv', 'func', hostStart, 'win32', 'C:\\Program Files\\Git\\bin\\bash.exe'), '. .venv/Scripts/activate && func host start');
     });
 
-    test('convertToVenvCommand Windows git bash', async function (this: Mocha.Context): Promise<void> {
-        if (process.platform !== 'win32') {
-            this.skip();
-        }
-
-        await runWithWindowsTerminal('C:\\Program Files\\Git\\bin\\bash.exe', () => {
-            assert.equal(venvUtils.convertToVenvCommand(command, testFolder), '. .venv/Scripts/activate && do a thing');
-            assert.equal(venvUtils.convertToVenvPythonCommand(command, venvName, 'win32'), '.venv/Scripts/python -m do a thing');
-        });
-    });
-
-    test('convertToVenvCommand Mac', async function (this: Mocha.Context): Promise<void> {
-        if (process.platform !== 'darwin') {
-            this.skip();
-        }
-        assert.equal(venvUtils.convertToVenvCommand(command, testFolder), '. .venv/bin/activate && do a thing');
-        assert.equal(venvUtils.convertToVenvPythonCommand(command, venvName, 'darwin'), '.venv/bin/python -m do a thing');
-    });
-
-    test('convertToVenvCommand Linux', async function (this: Mocha.Context): Promise<void> {
-        if (process.platform !== 'linux') {
-            this.skip();
-        }
-        assert.equal(venvUtils.convertToVenvCommand(command, testFolder), '. .venv/bin/activate && do a thing');
-        assert.equal(venvUtils.convertToVenvPythonCommand(command, venvName, 'linux'), '.venv/bin/python -m do a thing');
+    test('getVenvCommandLine rejects an invalid venv name', () => {
+        assert.throws(() => venvUtils.getVenvCommandLine('$(ls)', 'func', hostStart, 'linux', '/bin/bash'), venvUtils.InvalidVenvNameError);
     });
 });
 
@@ -153,21 +131,4 @@ async function findPythonAlias(): Promise<string | undefined> {
         }
     }
     return undefined;
-}
-
-async function runWithWindowsTerminal(terminalPath: string, callback: () => void): Promise<void> {
-    if (!(await AzExtFsExtra.pathExists(terminalPath))) {
-        throw new Error(`Terminal path cannot be set because it does not exist: ${terminalPath}`);
-    }
-
-    const profileName = getRandomHexString();
-    const terminalProfiles = { [profileName]: { path: terminalPath } };
-    await runWithSetting('terminal.integrated.profiles.windows', terminalProfiles, async () => {
-        await runWithSetting('terminal.integrated.defaultProfile.windows', profileName, async () => {
-            // https://github.com/microsoft/vscode/issues/121760
-            // "it takes up to 2 seconds after changing a profile to apply the changes by design"
-            await delay(5 * 1000);
-            callback();
-        });
-    });
 }

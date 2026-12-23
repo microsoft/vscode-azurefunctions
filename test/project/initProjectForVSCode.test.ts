@@ -11,6 +11,7 @@ import { pythonDebugConfig } from '../../src/debug/PythonDebugProvider';
 import { FuncVersion } from '../../src/FuncVersion';
 import { getRandomHexString } from '../../src/utils/fs';
 import { type ILaunchJson } from '../../src/vsCodeConfig/launch';
+import { type ITask, type ITasksJson } from '../../src/vsCodeConfig/tasks';
 import { cleanTestWorkspace, testFolderPath } from '../global.test';
 import { getCachedTestApi, getTestApi } from '../utils/testApiAccess';
 import { getBallerinaValidateOptions, getCSharpValidateOptions, getCustomValidateOptions, getFSharpValidateOptions, getJavaScriptValidateOptions, getJavaValidateOptions, getPowerShellValidateOptions, getPythonValidateOptions, getTypeScriptValidateOptions, validateProject, type IValidateProjectOptions } from './validateProject';
@@ -69,7 +70,28 @@ suite('Init Project For VS Code', function (this: Mocha.Suite): void {
     test('Python single venv', async () => {
         const venvName: string = 'testEnv';
         const mockFiles: MockFile[] = [['HttpTrigger', '__init__.py'], 'requirements.txt', getMockVenvPath(venvName)];
-        await initAndValidateProject({ ...getPythonValidateOptions(venvName), mockFiles });
+        const projectPath: string = await initAndValidateProject({ ...getPythonValidateOptions(venvName), mockFiles });
+
+        const tasksJson: ITasksJson = await AzExtFsExtra.readJSON<ITasksJson>(path.join(projectPath, '.vscode', 'tasks.json'));
+        const pipTask: ITask | undefined = tasksJson.tasks?.find(t => t.label === 'pip install (functions)');
+        assert.deepStrictEqual(pipTask && {
+            type: pipTask.type,
+            args: pipTask.args,
+            osx: pipTask.osx,
+            linux: pipTask.linux,
+            windows: pipTask.windows,
+        }, {
+            type: 'process',
+            args: ['-m', 'pip', 'install', '-r', 'requirements.txt'],
+            osx: { command: '${config:azureFunctions.pythonVenv}/bin/python' },
+            linux: { command: '${config:azureFunctions.pythonVenv}/bin/python' },
+            windows: { command: '${config:azureFunctions.pythonVenv}\\Scripts\\python.exe' },
+        });
+    });
+
+    test('Python venv folder name that is not a valid setting value', async () => {
+        const mockFiles: MockFile[] = [['HttpTrigger', '__init__.py'], 'requirements.txt', getMockVenvPath('test env')];
+        await initAndValidateProject({ ...getPythonValidateOptions(undefined), mockFiles, inputs: [/skip/i] });
     });
 
     test('Python multiple venvs', async () => {

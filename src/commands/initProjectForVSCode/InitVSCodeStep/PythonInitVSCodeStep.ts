@@ -10,7 +10,6 @@ import { type DebugConfiguration, type TaskDefinition } from 'vscode';
 import { extInstallCommand, extInstallTaskName, func, gitignoreFileName, hostStartCommand, hostStartTaskName, pythonVenvSetting, type ProjectLanguage } from "../../../constants";
 import { pythonDebugConfig } from '../../../debug/PythonDebugProvider';
 import { ext } from '../../../extensionVariables';
-import { venvUtils } from '../../../utils/venvUtils';
 import { getFuncWatchProblemMatcher } from '../../../vsCodeConfig/settings';
 import { convertToFunctionsTaskLabel } from '../../../vsCodeConfig/tasks';
 import { type IProjectWizardContext } from '../../createNewProject/IProjectWizardContext';
@@ -68,23 +67,21 @@ export class PythonInitVSCodeStep extends ScriptInitVSCodeStep {
 
             const venvSettingReference: string = `\${config:${ext.prefix}.${pythonVenvSetting}}`;
 
-            function getPipInstallCommand(platform: NodeJS.Platform): string {
-                return venvUtils.convertToVenvPythonCommand('pip install -r requirements.txt', venvSettingReference, platform);
-            }
-
+            // A process task runs the venv's python directly, without a shell
             tasks.push(
                 {
                     label: pipInstallLabel,
-                    type: 'shell',
+                    type: 'process',
                     osx: {
-                        command: getPipInstallCommand('darwin')
+                        command: `${venvSettingReference}/bin/python`
                     },
                     windows: {
-                        command: getPipInstallCommand('win32')
+                        command: `${venvSettingReference}\\Scripts\\python.exe`
                     },
                     linux: {
-                        command: getPipInstallCommand('linux')
+                        command: `${venvSettingReference}/bin/python`
                     },
+                    args: ['-m', 'pip', 'install', '-r', 'requirements.txt'],
                     problemMatcher: []
                 }
             );
