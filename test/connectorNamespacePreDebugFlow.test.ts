@@ -95,16 +95,17 @@ suite('Connector Namespace pre-debug flow', () => {
     }
 
     /** Adds a source file whose reads fail, as they do when it is locked or access is denied. Returns the log lines about it. */
-    async function withUnreadableSourceFile(action: () => Promise<void>, failingReads: number = Infinity,
-        error: Error = FileSystemError.NoPermissions('synthetic read failure')): Promise<string[]> {
+    async function withUnreadableSourceFile(action: () => Promise<void>, shouldFail: (read: number) => boolean = () => true,
+        error: Error = FileSystemError.NoPermissions('synthetic read failure'), content: string = ''): Promise<string[]> {
+        let reads = 0;
         const logs: string[] = [];
         const outputChannel = ext.outputChannel;
         const appendLog = outputChannel.appendLog;
         const unreadablePath = path.join(projectPath, 'unreadable.py');
-        await fs.promises.writeFile(unreadablePath, '');
+        await fs.promises.writeFile(unreadablePath, content);
         const readFile = AzExtFsExtra.readFile;
         AzExtFsExtra.readFile = async resource => {
-            if (path.basename(typeof resource === 'string' ? resource : resource.fsPath) === path.basename(unreadablePath) && failingReads-- > 0) {
+            if (path.basename(typeof resource === 'string' ? resource : resource.fsPath) === path.basename(unreadablePath) && shouldFail(++reads)) {
                 throw error;
             }
             return await readFile(resource);
@@ -535,7 +536,7 @@ def work(msg: func.QueueMessage) -> None:
         harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
 
         const logs = await withUnreadableSourceFile(() =>
-            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), 1);
+            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), read => read === 1);
 
         assert.strictEqual(logs.length, 1);
         assert.strictEqual(harness.context.telemetry.properties.connectorUnreadableSourceFile, 'true');
@@ -546,21 +547,20 @@ def work(msg: func.QueueMessage) -> None:
             await withUnreadableSourceFile(async () => {
                 await assert.rejects(findPollingConnectorBindings(projectPath, () => assert.fail('Only file errors can be skipped')),
                     actual => actual === error);
-            }, Infinity, error);
+            }, undefined, error);
         }
     });
 
     test('still stops on an unreadable source file when the project uses Connector Triggers', async () => {
-        const run = async () => {
+        const run = async (shouldFail?: (read: number) => boolean, content?: string) => {
             const harness = await createHarness();
             harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
             await withUnreadableSourceFile(() =>
-                assert.rejects(validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), ConnectorTriggerF5SetupError));
+                assert.rejects(validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), ConnectorTriggerF5SetupError), shouldFail, undefined, content);
             assert.deepStrictEqual(harness.prompts, []);
         };
         const sourcePath = path.join(projectPath, 'function_app.py');
-        for (const deliveryMode of ['POLL', 'WEBHOOK']) {
-            await fs.promises.writeFile(sourcePath, `import azure.functions as func
+        const getSource = (deliveryMode: string) => `import azure.functions as func
 
 app = func.FunctionApp()
 
@@ -568,12 +568,18 @@ app = func.FunctionApp()
 @app.connector_trigger(arg_name="item", delivery_mode=func.DeliveryMode.${deliveryMode}, connection="${binding.connectionSettingName}", trigger_config_name="%${configKey}%")
 def on_new_item(item: str) -> None:
     pass
-`);
+`;
+        for (const deliveryMode of ['POLL', 'WEBHOOK']) {
+            await fs.promises.writeFile(sourcePath, getSource(deliveryMode));
             await run();
         }
 
-        // Only the unreadable file can contain the trigger, but an event was recorded or authentication is running.
+        // The file is only unreadable in the scan for its own delivery mode.
         await fs.promises.rm(sourcePath);
+        await run(read => read === 2, getSource('POLL'));
+        await run(read => read === 1, getSource('WEBHOOK'));
+
+        // Only the unreadable file can contain the trigger, but an event was recorded or authentication is running.
         await ensureConnectorAzdAuthServer(projectPath, [undefined], { pinCredential: true },
             async identity => await ConnectorAzdAuthServer.start(identity, async () => ({ token: 't', expiresOn: 'e' })));
         try {

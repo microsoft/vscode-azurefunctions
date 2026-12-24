@@ -7,7 +7,7 @@ import { UserCancelledError, isUserCancelledError, parseError, type IActionConte
 import * as path from 'path';
 import { type MessageItem } from 'vscode';
 import { getConnectorSampleOperationFunctions } from '../../connectorTrigger/connectorSampleProject';
-import { filterEnabledConnectorBindings, findWebhookConnectorRegistrations, type UnreadableSourceFileHandler } from '../../connectorTrigger/connectorTriggerBindings';
+import { filterEnabledConnectorBindings, findConnectorTriggerRegistrations, findWebhookConnectorRegistrations, type UnreadableSourceFileHandler } from '../../connectorTrigger/connectorTriggerBindings';
 import { getConnectorTriggerEventIdentity } from '../../connectorTrigger/connectorTriggerEventIdentity';
 import { ConnectorTriggerProjectMetadataError, readConnectorTriggerEventDeliveryModes } from '../../connectorTrigger/connectorTriggerProjectMetadata';
 import { localSettingsFileName } from '../../constants';
@@ -116,7 +116,9 @@ export async function validateConnectorNamespacePreDebug(
             { ...baseDependencies, hostLaunch: removeInjectedHostLaunchEnvironment(projectPath, hostLaunch) } :
             baseDependencies;
         const foundBindings = await dependencies.bindingResolver.find(context, projectPath, onUnreadableSourceFile);
-        if (webhook || foundBindings.length > 0) {
+        // Each scan above finds one delivery mode. A file can fail in one scan and be readable in the other, so check for both modes again.
+        if (unreadableFiles.size > 0 && (webhook || foundBindings.length > 0 ||
+            (await findConnectorTriggerRegistrations(projectPath, onUnreadableSourceFile)).length > 0)) {
             throwIfUnreadable(unreadableFiles);
         }
         logUnreadableFiles(context, projectPath, unreadableFiles);
@@ -397,8 +399,8 @@ async function configureMultipleEvents(
 }
 
 function throwIfUnreadable(files: ReadonlyMap<string, unknown>): void {
-    for (const error of files.values()) {
-        throw error;
+    if (files.size > 0) {
+        throw [...files.values()][0];
     }
 }
 

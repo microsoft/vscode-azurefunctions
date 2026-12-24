@@ -36,11 +36,13 @@ interface PollingConnectorSourceBinding {
 
 export async function findConnectorTriggerRegistrations(
     projectPath: string,
+    onUnreadableSourceFile?: UnreadableSourceFileHandler,
 ): Promise<string[]> {
     return await findRegistrations(
         projectPath,
         getConnectorTriggerRegistrationCountFromFunctionJson,
         getConnectorTriggerRegistrations,
+        onUnreadableSourceFile,
     );
 }
 
