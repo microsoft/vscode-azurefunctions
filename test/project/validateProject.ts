@@ -239,6 +239,34 @@ export function getJavaValidateOptions(appName: string, buildTool: string, versi
     };
 }
 
+export function getGoValidateOptions(version: FuncVersion = defaultTestFuncVersion): IValidateProjectOptions {
+    return {
+        language: ProjectLanguage.Go,
+        version,
+        expectedSettings: {
+            'azureFunctions.projectLanguage': ProjectLanguage.Go,
+            'azureFunctions.projectRuntime': version,
+            'azureFunctions.preDeployTask': 'func: pack',
+            'azureFunctions.deploySubpath': /\.zip$/,
+            'azureFunctions.scmDoBuildDuringDeployment': false,
+            'debug.internalConsoleOptions': 'neverOpen',
+        },
+        expectedPaths: [
+            'go.mod'
+        ],
+        expectedExtensionRecs: [
+            'golang.go'
+        ],
+        expectedDebugConfigs: [
+            'Attach to Go Functions'
+        ],
+        expectedTasks: [
+            'func: host start',
+            'func: pack'
+        ]
+    };
+}
+
 export function getBallerinaValidateOptions(version: FuncVersion = defaultTestFuncVersion): IValidateProjectOptions {
     return {
         language: ProjectLanguage.Ballerina,
