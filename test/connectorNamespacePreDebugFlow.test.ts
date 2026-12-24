@@ -518,6 +518,8 @@ def tick(timer: func.TimerRequest) -> None:
 def work(msg: func.QueueMessage) -> None:
     pass
 `);
+        // An ordinary call that only looks like a connector registration.
+        await fs.promises.writeFile(path.join(projectPath, 'lookup.ts'), "connectors.database.lookup('primary');");
         const harness = await createHarness();
         harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
 

@@ -52,9 +52,9 @@ export async function detectConnectorTriggers(
         webhook ||= hasWebhookConnectorBinding(data);
         return getConnectorTriggerRegistrationCountFromFunctionJson(data);
     }, (content, extension) => {
-        const sourceRegistrations = getConnectorTriggerRegistrations(content, extension);
-        webhook ||= sourceRegistrations.length > 0 && getWebhookConnectorRegistrations(content, extension).length > 0;
-        return sourceRegistrations;
+        const triggers = getConnectorTriggerDeliveries(content, extension);
+        webhook ||= triggers.some(trigger => trigger.webhook);
+        return triggers.map(trigger => trigger.functionName);
     }, onUnreadableSourceFile);
     return { any: registrations.length > 0, webhook };
 }
@@ -66,16 +66,21 @@ function hasWebhookConnectorBinding(data: unknown): boolean {
 }
 
 export function getWebhookConnectorRegistrations(content: string, extension: string): string[] {
+    return getConnectorTriggerDeliveries(content, extension).filter(trigger => trigger.webhook).map(trigger => trigger.functionName);
+}
+
+function getConnectorTriggerDeliveries(content: string, extension: string): { functionName: string; webhook: boolean }[] {
     const source = getSourceViews(content, extension);
     return [
-        ...getAttributedConnectorBlocks(source)
-            .filter(({ options }) => !/delivery_?mode\s*=/i.test(options) ||
-                /delivery_?mode\s*=\s*(?:(?:\w+\.)*Webhook\b|["']Webhook["'])/i.test(options))
-            .map(block => block.functionName),
-        ...getTypeScriptRegistrations(source)
-            .filter(({ properties }) => !properties.has('deliveryMode') ||
-                equalsIgnoreCase(properties.get('deliveryMode'), 'Webhook'))
-            .map(registration => registration.functionName),
+        ...getAttributedConnectorBlocks(source).map(({ functionName, options }) => ({
+            functionName,
+            webhook: !/delivery_?mode\s*=/i.test(options) ||
+                /delivery_?mode\s*=\s*(?:(?:\w+\.)*Webhook\b|["']Webhook["'])/i.test(options),
+        })),
+        ...getTypeScriptRegistrations(source).map(({ functionName, properties }) => ({
+            functionName,
+            webhook: !properties.has('deliveryMode') || equalsIgnoreCase(properties.get('deliveryMode'), 'Webhook'),
+        })),
     ];
 }
 
