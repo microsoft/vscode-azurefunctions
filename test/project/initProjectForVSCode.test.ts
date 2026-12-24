@@ -175,6 +175,17 @@ suite('Init Project For VS Code', function (this: Mocha.Suite): void {
         });
     }
 
+    test('Go replaces a host start task that has no type', async () => {
+        const mockFiles: MockFile[] = ['go.mod', {
+            fsPath: ['.vscode', 'tasks.json'],
+            contents: { version: '2.0.0', tasks: [{ label: 'func: host start', dependsOn: 'custom host' }] }
+        }];
+        const projectPath = await initAndValidateProject({ ...getGoValidateOptions(), mockFiles, inputs: ['Overwrite'] });
+
+        const { tasks = [] } = await AzExtFsExtra.readJSON<ITasksJson>(path.join(projectPath, '.vscode', 'tasks.json'));
+        assert.deepStrictEqual(tasks.filter(task => task.label === 'func: host start').map(task => task.type), ['func']);
+    });
+
     test('PowerShell', async () => {
         await initAndValidateProject({ ...getPowerShellValidateOptions(), mockFiles: [['HttpTriggerPS', 'run.ps1'], 'profile.ps1', 'requirements.psd1'] });
     });

@@ -195,8 +195,9 @@ export abstract class InitVSCodeStepBase extends AzureWizardExecuteStepWithActiv
         const nonMatchingTasks: ITask[] = [];
         const matchingTaskLabels: string[] = [];
         for (const existingTask of existingTasks) {
-            const existingLabel = this.getTaskLabel(existingTask);
-            if (existingLabel && (this.isConflictingTask(existingTask) ||
+            const isConflicting = this.isConflictingTask(existingTask);
+            const existingLabel = isConflicting ? existingTask.label : this.getTaskLabel(existingTask);
+            if (existingLabel && (isConflicting ||
                 newTasks.some(newTask => existingLabel === this.getTaskLabel(newTask) && existingTask.type === newTask.type))) {
                 matchingTaskLabels.push(existingLabel);
             } else {
