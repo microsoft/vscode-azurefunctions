@@ -11,9 +11,10 @@ import { pythonDebugConfig } from '../../src/debug/PythonDebugProvider';
 import { FuncVersion } from '../../src/FuncVersion';
 import { getRandomHexString } from '../../src/utils/fs';
 import { type ILaunchJson } from '../../src/vsCodeConfig/launch';
+import { type ITask, type ITasksJson } from '../../src/vsCodeConfig/tasks';
 import { cleanTestWorkspace, testFolderPath } from '../global.test';
 import { getCachedTestApi, getTestApi } from '../utils/testApiAccess';
-import { getBallerinaValidateOptions, getCSharpValidateOptions, getCustomValidateOptions, getFSharpValidateOptions, getJavaScriptValidateOptions, getJavaValidateOptions, getPowerShellValidateOptions, getPythonValidateOptions, getTypeScriptValidateOptions, validateProject, type IValidateProjectOptions } from './validateProject';
+import { getBallerinaValidateOptions, getCSharpValidateOptions, getCustomValidateOptions, getFSharpValidateOptions, getGoValidateOptions, getJavaScriptValidateOptions, getJavaValidateOptions, getPowerShellValidateOptions, getPythonValidateOptions, getTypeScriptValidateOptions, validateProject, type IValidateProjectOptions } from './validateProject';
 
 suite('Init Project For VS Code', function (this: Mocha.Suite): void {
     this.timeout(30 * 1000);
@@ -133,6 +134,56 @@ suite('Init Project For VS Code', function (this: Mocha.Suite): void {
             }
         ];
         await initAndValidateProject({ ...getBallerinaValidateOptions(), mockFiles });
+    });
+
+    test('Go', async () => {
+        await initAndValidateProject({ ...getGoValidateOptions(), mockFiles: ['go.mod'] });
+    });
+
+    // https://github.com/microsoft/vscode-azurefunctions/issues/5454
+    for (const alreadyInitialized of [false, true]) {
+        test(`Go replaces a shell host start task ${alreadyInitialized ? 'left beside the func task' : 'from a template'}`, async () => {
+            const funcTask: ITask = {
+                type: 'func',
+                label: 'func: host start',
+                command: 'host start',
+                problemMatcher: '$func-golang-watch',
+                isBackground: true
+            };
+            const buildTask: ITask = { type: 'shell', label: 'go build (functions)', command: 'go build -o bin/app .' };
+            const customTask: ITask = { type: 'shell', label: 'custom host', command: 'func host start --verbose' };
+            const mockFiles: MockFile[] = ['go.mod', {
+                fsPath: ['.vscode', 'tasks.json'],
+                contents: {
+                    version: '2.0.0',
+                    tasks: [
+                        buildTask,
+                        { type: 'shell', label: 'func: host start', command: 'func host start', dependsOn: 'go build (functions)', isBackground: true },
+                        customTask,
+                        ...(alreadyInitialized ? [funcTask] : [])
+                    ]
+                }
+            }];
+            const options: IInitProjectTestOptions = { ...getGoValidateOptions(), mockFiles, inputs: ['Overwrite'] };
+            options.expectedTasks.push('go build (functions)', 'custom host');
+            const projectPath = await initAndValidateProject(options);
+
+            const { tasks = [] } = await AzExtFsExtra.readJSON<ITasksJson>(path.join(projectPath, '.vscode', 'tasks.json'));
+            assert.deepStrictEqual(tasks.filter(task => task.label === 'func: host start'), [funcTask]);
+            assert.deepStrictEqual(tasks.find(task => task.label === buildTask.label), buildTask);
+            assert.deepStrictEqual(tasks.find(task => task.label === customTask.label), customTask);
+        });
+    }
+
+    test('Go replaces a host start task that has no type', async () => {
+        const mockFiles: MockFile[] = ['go.mod', {
+            fsPath: ['.vscode', 'tasks.json'],
+            contents: { version: '2.0.0', tasks: [{ label: 'func: host start', dependsOn: 'custom host' }] }
+        }];
+        const projectPath = await initAndValidateProject({ ...getGoValidateOptions(), mockFiles, inputs: ['Overwrite'] });
+
+        const { tasks = [] } = await AzExtFsExtra.readJSON<ITasksJson>(path.join(projectPath, '.vscode', 'tasks.json'));
+        assert.deepStrictEqual(tasks.filter(task => task.label === 'func: host start').map(task => task.type), ['func']);
     });
 
     test('PowerShell', async () => {
