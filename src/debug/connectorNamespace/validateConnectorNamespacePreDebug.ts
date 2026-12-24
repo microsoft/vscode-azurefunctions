@@ -3,11 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { UserCancelledError, isUserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { UserCancelledError, isUserCancelledError, parseError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as path from 'path';
 import { type MessageItem } from 'vscode';
 import { getConnectorSampleOperationFunctions } from '../../connectorTrigger/connectorSampleProject';
-import { filterEnabledConnectorBindings, findWebhookConnectorRegistrations } from '../../connectorTrigger/connectorTriggerBindings';
+import { filterEnabledConnectorBindings, findWebhookConnectorRegistrations, type UnreadableSourceFileHandler } from '../../connectorTrigger/connectorTriggerBindings';
 import { getConnectorTriggerEventIdentity } from '../../connectorTrigger/connectorTriggerEventIdentity';
 import { ConnectorTriggerProjectMetadataError, readConnectorTriggerEventDeliveryModes } from '../../connectorTrigger/connectorTriggerProjectMetadata';
 import { localSettingsFileName } from '../../constants';
@@ -22,6 +22,7 @@ import {
     disposeConnectorAzdAuthServer,
     ensureConnectorAzdAuthServer,
     getConnectorAzdAuthAccount,
+    getConnectorAzdAuthProjectPath,
     removeConnectorAzdAuthEnvironment,
     updateConnectorAzdAuthIdentity,
     type ConnectorAzdAuthAccount,
@@ -87,8 +88,16 @@ export async function validateConnectorNamespacePreDebug(
         const savedModes = await readOptionalProjectMetadata(context, () => readConnectorTriggerEventDeliveryModes(projectPath));
         const savedWebhook = !!savedModes?.includes('webhook');
         context.telemetry.properties.connectorDeliveryModeSource = savedWebhook ? 'setting' : 'code';
-        const webhook = savedWebhook || (await findWebhookConnectorRegistrations(projectPath)).length > 0;
+        // A file that can't be read must not block a project that shows no sign of using Connector Triggers. Otherwise
+        // the file can contain a trigger that needs setup, so it still stops F5.
+        const usesConnectorTriggers = !!savedModes?.length ||
+            getConnectorAzdAuthProjectPath({ projectPath, folderPath: projectPath }) !== undefined;
+        const unreadableFiles = new Map<string, unknown>();
+        const onUnreadableSourceFile: UnreadableSourceFileHandler | undefined = usesConnectorTriggers ? undefined :
+            (filePath, error) => { unreadableFiles.set(filePath, error); };
+        const webhook = savedWebhook || (await findWebhookConnectorRegistrations(projectPath, onUnreadableSourceFile)).length > 0;
         if (webhook) {
+            throwIfUnreadable(unreadableFiles);
             context.telemetry.properties.connectorWebhookTriggerDetected = 'true';
             const debug: MessageItem = { title: localize('debug', 'Debug') };
             // Webhook delivery needs manual Connector Namespace setup, so F5 offers guidance instead of automatic setup.
@@ -106,7 +115,11 @@ export async function validateConnectorNamespacePreDebug(
         const dependencies: ConnectorTriggerF5Dependencies = hostLaunch ?
             { ...baseDependencies, hostLaunch: removeInjectedHostLaunchEnvironment(projectPath, hostLaunch) } :
             baseDependencies;
-        const foundBindings = await dependencies.bindingResolver.find(context, projectPath);
+        const foundBindings = await dependencies.bindingResolver.find(context, projectPath, onUnreadableSourceFile);
+        if (webhook || foundBindings.length > 0) {
+            throwIfUnreadable(unreadableFiles);
+        }
+        logUnreadableFiles(context, projectPath, unreadableFiles);
         context.telemetry.properties.connectorPollTriggerDetected = String(foundBindings.length > 0);
         if (foundBindings.length === 0) {
             (dependencies.azdAuth ?? defaultAzdAuthPreparer).dispose(projectPath);
@@ -381,6 +394,24 @@ async function configureMultipleEvents(
     }
     setupSession?.dispose();
     context.telemetry.properties.connectorF5SetupResult = 'completed';
+}
+
+function throwIfUnreadable(files: ReadonlyMap<string, unknown>): void {
+    for (const error of files.values()) {
+        throw error;
+    }
+}
+
+function logUnreadableFiles(context: IActionContext, projectPath: string, files: ReadonlyMap<string, unknown>): void {
+    for (const [filePath, error] of files) {
+        context.telemetry.properties.connectorUnreadableSourceFile = 'true';
+        ext.outputChannel.appendLog(localize(
+            'connectorUnreadableSourceFile',
+            'Skipped "{0}" when checking for Connector Triggers because it could not be read: {1}',
+            path.relative(projectPath, filePath),
+            parseError(error).message,
+        ));
+    }
 }
 
 /**

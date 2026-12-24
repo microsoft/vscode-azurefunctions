@@ -24,6 +24,11 @@ export interface ConnectorTriggerBindingCandidate {
     triggerConfigSettingName: string;
 }
 
+/**
+ * Called for a source file that can't be read, which is then skipped. Without a handler the read error is thrown.
+ */
+export type UnreadableSourceFileHandler = (filePath: string, error: unknown) => void;
+
 interface PollingConnectorSourceBinding {
     binding: ConnectorTriggerBindingCandidate;
     index: number;
@@ -39,7 +44,10 @@ export async function findConnectorTriggerRegistrations(
     );
 }
 
-export async function findWebhookConnectorRegistrations(projectPath: string): Promise<string[]> {
+export async function findWebhookConnectorRegistrations(
+    projectPath: string,
+    onUnreadableSourceFile?: UnreadableSourceFileHandler,
+): Promise<string[]> {
     return await findRegistrations(projectPath, data => {
         if (!isRecord(data) || !Array.isArray(data.bindings)) {
             return 0;
@@ -47,7 +55,7 @@ export async function findWebhookConnectorRegistrations(projectPath: string): Pr
         return data.bindings.filter(binding => isRecord(binding) &&
             equalsIgnoreCase(readString(binding.type), 'connectorTrigger') &&
             (binding.deliveryMode === undefined || equalsIgnoreCase(readString(binding.deliveryMode), 'Webhook'))).length;
-    }, getWebhookConnectorRegistrations);
+    }, getWebhookConnectorRegistrations, onUnreadableSourceFile);
 }
 
 export function getWebhookConnectorRegistrations(content: string, extension: string): string[] {
@@ -78,6 +86,7 @@ async function findRegistrations(
     projectPath: string,
     getFunctionJsonCount: (data: unknown) => number,
     getSourceRegistrations: (content: string, extension: string) => string[],
+    onUnreadableSourceFile?: UnreadableSourceFileHandler,
 ): Promise<string[]> {
     const registrations: string[] = [];
     const functionJsonFiles = await vscode.workspace.findFiles(
@@ -97,14 +106,17 @@ async function findRegistrations(
         excludedFolders,
     );
     for (const file of sourceFiles) {
-        const content = (await AzExtFsExtra.readFile(file.fsPath)).toString();
-        registrations.push(...getSourceRegistrations(content, path.extname(file.fsPath).toLowerCase()));
+        const content = await readSourceFile(file.fsPath, onUnreadableSourceFile);
+        if (content !== undefined) {
+            registrations.push(...getSourceRegistrations(content, path.extname(file.fsPath).toLowerCase()));
+        }
     }
     return registrations;
 }
 
 export async function findPollingConnectorBindings(
     projectPath: string,
+    onUnreadableSourceFile?: UnreadableSourceFileHandler,
 ): Promise<ConnectorTriggerBindingCandidate[]> {
     const candidates: ConnectorTriggerBindingCandidate[] = [];
     const functionJsonFiles = await vscode.workspace.findFiles(
@@ -124,12 +136,24 @@ export async function findPollingConnectorBindings(
         excludedFolders,
     );
     for (const file of sourceFiles) {
-        candidates.push(...getPollingConnectorBindings(
-            (await AzExtFsExtra.readFile(file.fsPath)).toString(),
-            path.extname(file.fsPath).toLowerCase(),
-        ));
+        const content = await readSourceFile(file.fsPath, onUnreadableSourceFile);
+        if (content !== undefined) {
+            candidates.push(...getPollingConnectorBindings(content, path.extname(file.fsPath).toLowerCase()));
+        }
     }
     return deduplicateBindings(candidates);
+}
+
+async function readSourceFile(filePath: string, onUnreadable?: UnreadableSourceFileHandler): Promise<string | undefined> {
+    try {
+        return (await AzExtFsExtra.readFile(filePath)).toString();
+    } catch (error) {
+        if (!onUnreadable || !(error instanceof vscode.FileSystemError)) {
+            throw error;
+        }
+        onUnreadable(filePath, error);
+        return undefined;
+    }
 }
 
 async function tryReadFunctionJson(filePath: string): Promise<unknown> {

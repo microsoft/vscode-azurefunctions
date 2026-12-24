@@ -3,18 +3,21 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createTestActionContext, isUserCancelledError, UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { AzExtFsExtra, createTestActionContext, isUserCancelledError, UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { Position, Uri, WorkspaceEdit, workspace } from 'vscode';
+import { FileSystemError, Position, Uri, WorkspaceEdit, workspace } from 'vscode';
 import type * as vscode from 'vscode';
+import { findPollingConnectorBindings } from '../src/connectorTrigger/connectorTriggerBindings';
 import { ConnectorTriggerProjectMetadataError } from '../src/connectorTrigger/connectorTriggerProjectMetadata';
-import { ConnectorAzdAuthTokenError } from '../src/debug/connectorNamespace/connectorTriggerAzdAuthServer';
+import { ProjectConnectorTriggerBindingResolver } from '../src/debug/connectorNamespace/ConnectorTriggerF5BindingResolver';
+import { ConnectorAzdAuthServer, ConnectorAzdAuthTokenError, disposeConnectorAzdAuthServer, ensureConnectorAzdAuthServer } from '../src/debug/connectorNamespace/connectorTriggerAzdAuthServer';
 import { type ConnectorTriggerF5Dependencies, type ConnectorTriggerHostLaunch, type ConnectorTriggerLocalBinding } from '../src/debug/connectorNamespace/connectorTriggerF5Contracts';
 import { ConnectorTriggerF5SetupError } from '../src/debug/connectorNamespace/connectorTriggerF5Setup';
 import { validateConnectorNamespacePreDebug } from '../src/debug/connectorNamespace/validateConnectorNamespacePreDebug';
+import { ext } from '../src/extensionVariables';
 import { getFuncCliPath } from '../src/funcCoreTools/getFuncCliPath';
 import { cpUtils } from '../src/utils/cpUtils';
 
@@ -89,6 +92,31 @@ suite('Connector Namespace pre-debug flow', () => {
 
     async function writeSettings(settings: unknown): Promise<void> {
         await fs.promises.writeFile(path.join(projectPath, 'local.settings.json'), JSON.stringify(settings));
+    }
+
+    /** Adds a source file whose reads fail, as they do when it is locked or access is denied. Returns the log lines about it. */
+    async function withUnreadableSourceFile(action: () => Promise<void>, failingReads: number = Infinity,
+        error: Error = FileSystemError.NoPermissions('synthetic read failure')): Promise<string[]> {
+        const logs: string[] = [];
+        const outputChannel = ext.outputChannel;
+        const appendLog = outputChannel.appendLog;
+        const unreadablePath = path.join(projectPath, 'unreadable.py');
+        await fs.promises.writeFile(unreadablePath, '');
+        const readFile = AzExtFsExtra.readFile;
+        AzExtFsExtra.readFile = async resource => {
+            if (path.basename(typeof resource === 'string' ? resource : resource.fsPath) === path.basename(unreadablePath) && failingReads-- > 0) {
+                throw error;
+            }
+            return await readFile(resource);
+        };
+        outputChannel.appendLog = value => { logs.push(value); };
+        try {
+            await action();
+        } finally {
+            AzExtFsExtra.readFile = readFile;
+            outputChannel.appendLog = appendLog;
+        }
+        return logs.filter(log => log.includes('unreadable.py'));
     }
 
     async function readSettings(): Promise<string> {
@@ -468,6 +496,96 @@ suite('Connector Namespace pre-debug flow', () => {
         assert.deepStrictEqual(options, { modal: true, stepName: 'connectorWebhookNamespaceSetup', learnMoreLink: 'https://aka.ms/connector-webhook-localdev' });
         assert.ok(pollingChecked, 'Debug continues the remaining pre-debug checks');
         assert.deepStrictEqual(debug.azureCalls, []);
+    });
+
+    test('does not block projects without Connector Triggers when a source file cannot be read', async () => {
+        await fs.promises.writeFile(path.join(projectPath, 'function_app.py'), `import azure.functions as func
+
+app = func.FunctionApp()
+
+@app.route(route="enqueue", methods=["POST"])
+@app.queue_output(arg_name="msg", queue_name="jobs", connection="AzureWebJobsStorage")
+def enqueue(req: func.HttpRequest, msg: func.Out[str]) -> func.HttpResponse:
+    msg.set("job")
+    return func.HttpResponse(status_code=202)
+
+@app.timer_trigger(schedule="0 */5 * * * *", arg_name="timer")
+def tick(timer: func.TimerRequest) -> None:
+    pass
+
+@app.queue_trigger(arg_name="msg", queue_name="jobs", connection="AzureWebJobsStorage")
+def work(msg: func.QueueMessage) -> None:
+    pass
+`);
+        const harness = await createHarness();
+        harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+
+        const logs = await withUnreadableSourceFile(() =>
+            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies));
+
+        assert.strictEqual(logs.length, 1);
+        assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
+        assert.strictEqual(harness.context.telemetry.properties.connectorUnreadableSourceFile, 'true');
+        assert.deepStrictEqual(harness.prompts, []);
+        assert.deepStrictEqual(harness.azureCalls, []);
+    });
+
+    test('logs a source file that only the webhook check cannot read', async () => {
+        const harness = await createHarness();
+        harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+
+        const logs = await withUnreadableSourceFile(() =>
+            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), 1);
+
+        assert.strictEqual(logs.length, 1);
+        assert.strictEqual(harness.context.telemetry.properties.connectorUnreadableSourceFile, 'true');
+    });
+
+    test('does not hide errors other than unreadable source files', async () => {
+        for (const error of [new UserCancelledError('synthetic'), new TypeError('synthetic')]) {
+            await withUnreadableSourceFile(async () => {
+                await assert.rejects(findPollingConnectorBindings(projectPath, () => assert.fail('Only file errors can be skipped')),
+                    actual => actual === error);
+            }, Infinity, error);
+        }
+    });
+
+    test('still stops on an unreadable source file when the project uses Connector Triggers', async () => {
+        const run = async () => {
+            const harness = await createHarness();
+            harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+            await withUnreadableSourceFile(() =>
+                assert.rejects(validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), ConnectorTriggerF5SetupError));
+            assert.deepStrictEqual(harness.prompts, []);
+        };
+        const sourcePath = path.join(projectPath, 'function_app.py');
+        for (const deliveryMode of ['POLL', 'WEBHOOK']) {
+            await fs.promises.writeFile(sourcePath, `import azure.functions as func
+
+app = func.FunctionApp()
+
+@app.function_name(name="OnNewItem")
+@app.connector_trigger(arg_name="item", delivery_mode=func.DeliveryMode.${deliveryMode}, connection="${binding.connectionSettingName}", trigger_config_name="%${configKey}%")
+def on_new_item(item: str) -> None:
+    pass
+`);
+            await run();
+        }
+
+        // Only the unreadable file can contain the trigger, but an event was recorded or authentication is running.
+        await fs.promises.rm(sourcePath);
+        await ensureConnectorAzdAuthServer(projectPath, [undefined], { pinCredential: true },
+            async identity => await ConnectorAzdAuthServer.start(identity, async () => ({ token: 't', expiresOn: 'e' })));
+        try {
+            await run();
+        } finally {
+            disposeConnectorAzdAuthServer(projectPath);
+        }
+        await fs.promises.mkdir(path.join(projectPath, '.vscode'), { recursive: true });
+        await fs.promises.writeFile(path.join(projectPath, '.vscode', 'settings.json'), JSON.stringify({
+            'azureFunctions.connectorTriggerEvents': [{ connectorId: 'custom', operationId: 'Event', deliveryMode: 'poll' }],
+        }));
+        await run();
     });
 
     test('checks the delivery mode recorded for each event before inspecting code', async () => {
