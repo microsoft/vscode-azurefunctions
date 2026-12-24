@@ -10,7 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { FileSystemError, Position, Uri, WorkspaceEdit, workspace } from 'vscode';
 import type * as vscode from 'vscode';
-import { findPollingConnectorBindings } from '../src/connectorTrigger/connectorTriggerBindings';
+import { detectConnectorTriggers } from '../src/connectorTrigger/connectorTriggerBindings';
 import { ConnectorTriggerProjectMetadataError } from '../src/connectorTrigger/connectorTriggerProjectMetadata';
 import { ProjectConnectorTriggerBindingResolver } from '../src/debug/connectorNamespace/ConnectorTriggerF5BindingResolver';
 import { ConnectorAzdAuthServer, ConnectorAzdAuthTokenError, disposeConnectorAzdAuthServer, ensureConnectorAzdAuthServer } from '../src/debug/connectorNamespace/connectorTriggerAzdAuthServer';
@@ -96,7 +96,7 @@ suite('Connector Namespace pre-debug flow', () => {
 
     /** Adds a source file whose reads fail, as they do when it is locked or access is denied. Returns the log lines about it. */
     async function withUnreadableSourceFile(action: () => Promise<void>, shouldFail: (read: number) => boolean = () => true,
-        error: Error = FileSystemError.NoPermissions('synthetic read failure'), content: string = ''): Promise<string[]> {
+        error: Error = FileSystemError.NoPermissions('synthetic read failure: unreadable.py'), content: string = ''): Promise<string[]> {
         let reads = 0;
         const logs: string[] = [];
         const outputChannel = ext.outputChannel;
@@ -531,21 +531,22 @@ def work(msg: func.QueueMessage) -> None:
         assert.deepStrictEqual(harness.azureCalls, []);
     });
 
-    test('logs a source file that only the webhook check cannot read', async () => {
+    test('does not block projects without Connector Triggers when a source file can only be read once', async () => {
         const harness = await createHarness();
         harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
 
-        const logs = await withUnreadableSourceFile(() =>
-            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), read => read === 1);
+        await withUnreadableSourceFile(() =>
+            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), read => read > 1);
 
-        assert.strictEqual(logs.length, 1);
+        assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
         assert.strictEqual(harness.context.telemetry.properties.connectorUnreadableSourceFile, 'true');
+        assert.deepStrictEqual(harness.prompts, []);
     });
 
     test('does not hide errors other than unreadable source files', async () => {
         for (const error of [new UserCancelledError('synthetic'), new TypeError('synthetic')]) {
             await withUnreadableSourceFile(async () => {
-                await assert.rejects(findPollingConnectorBindings(projectPath, () => assert.fail('Only file errors can be skipped')),
+                await assert.rejects(detectConnectorTriggers(projectPath, () => assert.fail('Only file errors can be skipped')),
                     actual => actual === error);
             }, undefined, error);
         }
@@ -574,10 +575,9 @@ def on_new_item(item: str) -> None:
             await run();
         }
 
-        // The file is only unreadable in the scan for its own delivery mode.
+        // The trigger was found, but its file can't be read again to set it up.
         await fs.promises.rm(sourcePath);
-        await run(read => read === 2, getSource('POLL'));
-        await run(read => read === 1, getSource('WEBHOOK'));
+        await run(read => read > 1, getSource('POLL'));
 
         // Only the unreadable file can contain the trigger, but an event was recorded or authentication is running.
         await ensureConnectorAzdAuthServer(projectPath, [undefined], { pinCredential: true },

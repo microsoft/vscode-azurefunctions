@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
-import { findPollingConnectorBindings, type UnreadableSourceFileHandler } from '../../connectorTrigger/connectorTriggerBindings';
+import { findPollingConnectorBindings } from '../../connectorTrigger/connectorTriggerBindings';
 import { localize } from '../../localize';
 import {
     type ConnectorTriggerBindingResolver,
@@ -13,12 +13,8 @@ import {
 } from './connectorTriggerF5Contracts';
 
 export class ProjectConnectorTriggerBindingResolver implements ConnectorTriggerBindingResolver {
-    public async find(
-        context: IActionContext,
-        projectPath: string,
-        onUnreadableSourceFile?: UnreadableSourceFileHandler,
-    ): Promise<ConnectorTriggerLocalBinding[]> {
-        const bindings = await findPollingConnectorBindings(projectPath, onUnreadableSourceFile);
+    public async find(context: IActionContext, projectPath: string): Promise<ConnectorTriggerLocalBinding[]> {
+        const bindings = await findPollingConnectorBindings(projectPath);
         for (const binding of bindings) {
             maskValue(context, binding.connectionSettingName);
             maskValue(context, binding.triggerConfigSettingName);

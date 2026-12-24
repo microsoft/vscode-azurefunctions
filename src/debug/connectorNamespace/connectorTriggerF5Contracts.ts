@@ -7,7 +7,6 @@ import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { randomBytes } from 'crypto';
 import { type CancellationToken } from 'vscode';
 import { type ConnectorTriggerProjectMetadata } from '../../connectorTrigger/connectorTriggerProjectMetadata';
-import { type UnreadableSourceFileHandler } from '../../connectorTrigger/connectorTriggerBindings';
 import { localize } from '../../localize';
 import { type ConnectorAzdAuthAccount } from './connectorTriggerAzdAuthServer';
 
@@ -114,12 +113,7 @@ export interface ConnectorTriggerProjectMetadataStore {
 }
 
 export interface ConnectorTriggerBindingResolver {
-    /** Without `onUnreadableSourceFile`, a source file that can't be read fails the search. */
-    find(
-        context: IActionContext,
-        projectPath: string,
-        onUnreadableSourceFile?: UnreadableSourceFileHandler,
-    ): Promise<ConnectorTriggerLocalBinding[]>;
+    find(context: IActionContext, projectPath: string): Promise<ConnectorTriggerLocalBinding[]>;
     /**
      * Resolves the actual Poll binding Connection prefix and TriggerConfigName setting reference
      * from project metadata. Implementations must not derive either key from Azure resource names.

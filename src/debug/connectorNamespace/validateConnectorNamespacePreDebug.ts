@@ -5,9 +5,9 @@
 
 import { UserCancelledError, isUserCancelledError, parseError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as path from 'path';
-import { type MessageItem } from 'vscode';
+import { FileSystemError, type MessageItem } from 'vscode';
 import { getConnectorSampleOperationFunctions } from '../../connectorTrigger/connectorSampleProject';
-import { filterEnabledConnectorBindings, findConnectorTriggerRegistrations, findWebhookConnectorRegistrations, type UnreadableSourceFileHandler } from '../../connectorTrigger/connectorTriggerBindings';
+import { detectConnectorTriggers, filterEnabledConnectorBindings } from '../../connectorTrigger/connectorTriggerBindings';
 import { getConnectorTriggerEventIdentity } from '../../connectorTrigger/connectorTriggerEventIdentity';
 import { ConnectorTriggerProjectMetadataError, readConnectorTriggerEventDeliveryModes } from '../../connectorTrigger/connectorTriggerProjectMetadata';
 import { localSettingsFileName } from '../../constants';
@@ -88,16 +88,27 @@ export async function validateConnectorNamespacePreDebug(
         const savedModes = await readOptionalProjectMetadata(context, () => readConnectorTriggerEventDeliveryModes(projectPath));
         const savedWebhook = !!savedModes?.includes('webhook');
         context.telemetry.properties.connectorDeliveryModeSource = savedWebhook ? 'setting' : 'code';
-        // A file that can't be read must not block a project that shows no sign of using Connector Triggers. Otherwise
-        // the file can contain a trigger that needs setup, so it still stops F5.
-        const usesConnectorTriggers = !!savedModes?.length ||
+        // An unreadable source file can contain a trigger that needs setup, so it stops F5 when anything else shows that
+        // the project uses Connector Triggers. Otherwise it is skipped, so that it doesn't block unrelated projects.
+        let usesConnectorTriggers = !!savedModes?.length ||
             getConnectorAzdAuthProjectPath({ projectPath, folderPath: projectPath }) !== undefined;
-        const unreadableFiles = new Map<string, unknown>();
-        const onUnreadableSourceFile: UnreadableSourceFileHandler | undefined = usesConnectorTriggers ? undefined :
-            (filePath, error) => { unreadableFiles.set(filePath, error); };
-        const webhook = savedWebhook || (await findWebhookConnectorRegistrations(projectPath, onUnreadableSourceFile)).length > 0;
+        let webhook = savedWebhook;
+        if (!savedWebhook) {
+            const readErrors: FileSystemError[] = [];
+            const detected = await detectConnectorTriggers(projectPath, usesConnectorTriggers ? undefined :
+                error => { readErrors.push(error); });
+            usesConnectorTriggers ||= detected.any;
+            webhook = detected.webhook;
+            if (readErrors.length > 0) {
+                if (usesConnectorTriggers) {
+                    throw readErrors[0];
+                }
+                readErrors.forEach(error => logUnreadableFile(context, error));
+                context.telemetry.properties.connectorPollTriggerDetected = 'false';
+                return;
+            }
+        }
         if (webhook) {
-            throwIfUnreadable(unreadableFiles);
             context.telemetry.properties.connectorWebhookTriggerDetected = 'true';
             const debug: MessageItem = { title: localize('debug', 'Debug') };
             // Webhook delivery needs manual Connector Namespace setup, so F5 offers guidance instead of automatic setup.
@@ -115,13 +126,16 @@ export async function validateConnectorNamespacePreDebug(
         const dependencies: ConnectorTriggerF5Dependencies = hostLaunch ?
             { ...baseDependencies, hostLaunch: removeInjectedHostLaunchEnvironment(projectPath, hostLaunch) } :
             baseDependencies;
-        const foundBindings = await dependencies.bindingResolver.find(context, projectPath, onUnreadableSourceFile);
-        // Each scan above finds one delivery mode. A file can fail in one scan and be readable in the other, so check for both modes again.
-        if (unreadableFiles.size > 0 && (webhook || foundBindings.length > 0 ||
-            (await findConnectorTriggerRegistrations(projectPath, onUnreadableSourceFile)).length > 0)) {
-            throwIfUnreadable(unreadableFiles);
+        let foundBindings: ConnectorTriggerLocalBinding[] = [];
+        try {
+            foundBindings = await dependencies.bindingResolver.find(context, projectPath);
+        } catch (error) {
+            // Every file was just read without finding a trigger, so one that can't be read again doesn't matter.
+            if (usesConnectorTriggers || !(error instanceof FileSystemError)) {
+                throw error;
+            }
+            logUnreadableFile(context, error);
         }
-        logUnreadableFiles(context, projectPath, unreadableFiles);
         context.telemetry.properties.connectorPollTriggerDetected = String(foundBindings.length > 0);
         if (foundBindings.length === 0) {
             (dependencies.azdAuth ?? defaultAzdAuthPreparer).dispose(projectPath);
@@ -398,22 +412,13 @@ async function configureMultipleEvents(
     context.telemetry.properties.connectorF5SetupResult = 'completed';
 }
 
-function throwIfUnreadable(files: ReadonlyMap<string, unknown>): void {
-    if (files.size > 0) {
-        throw [...files.values()][0];
-    }
-}
-
-function logUnreadableFiles(context: IActionContext, projectPath: string, files: ReadonlyMap<string, unknown>): void {
-    for (const [filePath, error] of files) {
-        context.telemetry.properties.connectorUnreadableSourceFile = 'true';
-        ext.outputChannel.appendLog(localize(
-            'connectorUnreadableSourceFile',
-            'Skipped "{0}" when checking for Connector Triggers because it could not be read: {1}',
-            path.relative(projectPath, filePath),
-            parseError(error).message,
-        ));
-    }
+function logUnreadableFile(context: IActionContext, error: FileSystemError): void {
+    context.telemetry.properties.connectorUnreadableSourceFile = 'true';
+    ext.outputChannel.appendLog(localize(
+        'connectorUnreadableSourceFile',
+        'Skipped a source file that could not be read when checking for Connector Triggers: {0}',
+        parseError(error).message,
+    ));
 }
 
 /**
