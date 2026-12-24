@@ -6,7 +6,7 @@
 * [[5330](https://github.com/microsoft/vscode-azurefunctions/pull/5330)] Remove the outdated pre-flight check that stopped Durable Task Scheduler creation when the `Microsoft.DurableTask` provider was not registered, so the wizard now registers it ([5244](https://github.com/microsoft/vscode-azurefunctions/issues/5244))
 * [[5429](https://github.com/microsoft/vscode-azurefunctions/pull/5429)] Remove unused generic polling trigger placeholders from generated connector project settings while preserving settings required by generated bindings ([5418](https://github.com/microsoft/vscode-azurefunctions/issues/5418)).
 * [[5431](https://github.com/microsoft/vscode-azurefunctions/pull/5431)] Keep explicitly selected Connector Trigger functions enabled when a new project inherits disabled settings from its sample ([5417](https://github.com/microsoft/vscode-azurefunctions/issues/5417)).
-* Replace the template's duplicate `func: host start` task when initializing a Go project, so F5 starts the Functions host ([5454](https://github.com/microsoft/vscode-azurefunctions/issues/5454)).
+* [[5455](https://github.com/microsoft/vscode-azurefunctions/pull/5455)] Replace the template's duplicate `func: host start` task when initializing a Go project, so F5 starts the Functions host ([5454](https://github.com/microsoft/vscode-azurefunctions/issues/5454)).
 
 ## 1.23.0 - 2026-11-17
 
