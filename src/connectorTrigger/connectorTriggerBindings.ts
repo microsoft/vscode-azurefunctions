@@ -52,8 +52,9 @@ export async function detectConnectorTriggers(
         webhook ||= hasWebhookConnectorBinding(data);
         return getConnectorTriggerRegistrationCountFromFunctionJson(data);
     }, (content, extension) => {
-        webhook ||= getWebhookConnectorRegistrations(content, extension).length > 0;
-        return getConnectorTriggerRegistrations(content, extension);
+        const sourceRegistrations = getConnectorTriggerRegistrations(content, extension);
+        webhook ||= sourceRegistrations.length > 0 && getWebhookConnectorRegistrations(content, extension).length > 0;
+        return sourceRegistrations;
     }, onUnreadableSourceFile);
     return { any: registrations.length > 0, webhook };
 }
