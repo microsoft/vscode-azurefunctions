@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { AzExtFsExtra } from '@microsoft/vscode-azext-utils';
+import { AzExtFsExtra, parseError } from '@microsoft/vscode-azext-utils';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { localize } from '../localize';
@@ -16,6 +16,8 @@ const functionJsonGlob = '*/function.json';
 const connectorSourceGlob = '**/*.{cs,py,js,ts}';
 const connectorCallPattern = /\b(?:(?:app\.)?connectorTrigger(?:<[^()\r\n]+>)?|connectors(?:\.[A-Za-z_$][\w$]*){2})\s*\(\s*["']([^"']+)["']\s*,\s*/gid;
 const structuralTokenPattern = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|[{}()[\],]/g;
+// Loose on purpose: a source file that can't be parsed counts as a Connector Trigger if it mentions one anywhere.
+const connectorMentionPattern = /connector_?trigger|\bconnectors(?:\.[A-Za-z_$][\w$]*){2}/i;
 const pythonTokenPattern = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[^\r\n]*/g;
 
 export interface ConnectorTriggerBindingCandidate {
@@ -27,6 +29,18 @@ export interface ConnectorTriggerBindingCandidate {
 interface PollingConnectorSourceBinding {
     binding: ConnectorTriggerBindingCandidate;
     index: number;
+}
+
+/**
+ * The project files could not be searched, or a source file could not be parsed. The message includes the cause.
+ */
+export class ConnectorTriggerScanError extends Error { }
+
+/**
+ * Whether an error means that part of the project could not be checked for Connector Triggers.
+ */
+export function isConnectorTriggerScanError(error: unknown): error is ConnectorTriggerScanError | vscode.FileSystemError {
+    return error instanceof ConnectorTriggerScanError || error instanceof vscode.FileSystemError;
 }
 
 export async function findConnectorTriggerRegistrations(
@@ -41,11 +55,11 @@ export async function findConnectorTriggerRegistrations(
 
 /**
  * Checks for Connector Triggers of any delivery mode, and for webhook ones, reading each file once.
- * @param onUnreadableSourceFile Called with the error for a source file that can't be read, which is then skipped. Without it the read error is thrown.
+ * @param onScanError Called when files can't be searched, or a source file can't be read or parsed. That part is then skipped.
  */
 export async function detectConnectorTriggers(
     projectPath: string,
-    onUnreadableSourceFile?: (error: vscode.FileSystemError) => void,
+    onScanError: (error: Error) => void,
 ): Promise<{ any: boolean; webhook: boolean }> {
     let webhook = false;
     const registrations = await findRegistrations(projectPath, data => {
@@ -55,7 +69,7 @@ export async function detectConnectorTriggers(
         const triggers = getConnectorTriggerDeliveries(content, extension);
         webhook ||= triggers.some(trigger => trigger.webhook);
         return triggers.map(trigger => trigger.functionName);
-    }, onUnreadableSourceFile);
+    }, onScanError);
     return { any: registrations.length > 0, webhook };
 }
 
@@ -98,13 +112,21 @@ async function findRegistrations(
     projectPath: string,
     getFunctionJsonCount: (data: unknown) => number,
     getSourceRegistrations: (content: string, extension: string) => string[],
-    onUnreadableSourceFile?: (error: vscode.FileSystemError) => void,
+    onScanError?: (error: Error) => void,
 ): Promise<string[]> {
+    const skipOnScanError = async <T>(action: () => Promise<T>): Promise<T | undefined> => {
+        try {
+            return await action();
+        } catch (error) {
+            if (!onScanError || !isConnectorTriggerScanError(error)) {
+                throw error;
+            }
+            onScanError(error);
+            return undefined;
+        }
+    };
     const registrations: string[] = [];
-    const functionJsonFiles = await vscode.workspace.findFiles(
-        new vscode.RelativePattern(projectPath, functionJsonGlob),
-        excludedFolders,
-    );
+    const functionJsonFiles = await skipOnScanError(() => findProjectFiles(projectPath, functionJsonGlob)) ?? [];
     for (const file of functionJsonFiles) {
         const data = await tryReadFunctionJson(file.fsPath);
         const count = getFunctionJsonCount(data);
@@ -113,34 +135,50 @@ async function findRegistrations(
         }
     }
 
-    const sourceFiles = await vscode.workspace.findFiles(
-        new vscode.RelativePattern(projectPath, connectorSourceGlob),
-        excludedFolders,
-    );
+    const sourceFiles = await skipOnScanError(() => findProjectFiles(projectPath, connectorSourceGlob)) ?? [];
     for (const file of sourceFiles) {
-        let content: string;
-        try {
-            content = (await AzExtFsExtra.readFile(file.fsPath)).toString();
-        } catch (error) {
-            if (!onUnreadableSourceFile || !(error instanceof vscode.FileSystemError)) {
-                throw error;
-            }
-            onUnreadableSourceFile(error);
+        const content = await skipOnScanError(async () => (await AzExtFsExtra.readFile(file.fsPath)).toString());
+        if (content === undefined) {
             continue;
         }
-        registrations.push(...getSourceRegistrations(content, path.extname(file.fsPath).toLowerCase()));
+        try {
+            registrations.push(...getSourceRegistrations(content, path.extname(file.fsPath).toLowerCase()));
+        } catch (error) {
+            if (!onScanError) {
+                throw error;
+            }
+            onScanError(new ConnectorTriggerScanError(
+                localize('connectorSourceParseFailed', 'Could not parse "{0}": {1}', file.fsPath, parseError(error).message),
+                { cause: error },
+            ));
+            if (connectorMentionPattern.test(content)) {
+                registrations.push(path.basename(file.fsPath));
+            }
+        }
     }
     return registrations;
+}
+
+async function findProjectFiles(projectPath: string, glob: string): Promise<vscode.Uri[]> {
+    try {
+        return await vscode.workspace.findFiles(new vscode.RelativePattern(projectPath, glob), excludedFolders);
+    } catch (error) {
+        const { isUserCancelledError, message } = parseError(error);
+        if (isUserCancelledError) {
+            throw error;
+        }
+        throw new ConnectorTriggerScanError(
+            localize('connectorFileSearchFailed', 'Could not search the project files: {0}', message),
+            { cause: error },
+        );
+    }
 }
 
 export async function findPollingConnectorBindings(
     projectPath: string,
 ): Promise<ConnectorTriggerBindingCandidate[]> {
     const candidates: ConnectorTriggerBindingCandidate[] = [];
-    const functionJsonFiles = await vscode.workspace.findFiles(
-        new vscode.RelativePattern(projectPath, functionJsonGlob),
-        excludedFolders,
-    );
+    const functionJsonFiles = await findProjectFiles(projectPath, functionJsonGlob);
     for (const file of functionJsonFiles) {
         const data = await tryReadFunctionJson(file.fsPath);
         candidates.push(...getPollingConnectorBindingsFromFunctionJson(
@@ -149,10 +187,7 @@ export async function findPollingConnectorBindings(
         ));
     }
 
-    const sourceFiles = await vscode.workspace.findFiles(
-        new vscode.RelativePattern(projectPath, connectorSourceGlob),
-        excludedFolders,
-    );
+    const sourceFiles = await findProjectFiles(projectPath, connectorSourceGlob);
     for (const file of sourceFiles) {
         candidates.push(...getPollingConnectorBindings(
             (await AzExtFsExtra.readFile(file.fsPath)).toString(),

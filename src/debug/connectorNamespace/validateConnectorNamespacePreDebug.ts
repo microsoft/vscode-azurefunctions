@@ -5,9 +5,9 @@
 
 import { UserCancelledError, isUserCancelledError, parseError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as path from 'path';
-import { FileSystemError, type MessageItem } from 'vscode';
+import { type MessageItem } from 'vscode';
 import { getConnectorSampleOperationFunctions } from '../../connectorTrigger/connectorSampleProject';
-import { detectConnectorTriggers, filterEnabledConnectorBindings } from '../../connectorTrigger/connectorTriggerBindings';
+import { detectConnectorTriggers, filterEnabledConnectorBindings, isConnectorTriggerScanError } from '../../connectorTrigger/connectorTriggerBindings';
 import { getConnectorTriggerEventIdentity } from '../../connectorTrigger/connectorTriggerEventIdentity';
 import { ConnectorTriggerProjectMetadataError, readConnectorTriggerEventDeliveryModes } from '../../connectorTrigger/connectorTriggerProjectMetadata';
 import { localSettingsFileName } from '../../constants';
@@ -88,22 +88,23 @@ export async function validateConnectorNamespacePreDebug(
         const savedModes = await readOptionalProjectMetadata(context, () => readConnectorTriggerEventDeliveryModes(projectPath));
         const savedWebhook = !!savedModes?.includes('webhook');
         context.telemetry.properties.connectorDeliveryModeSource = savedWebhook ? 'setting' : 'code';
-        // An unreadable source file can contain a trigger that needs setup, so it stops F5 when anything else shows that
+        // Anything that can't be checked may hide a trigger that needs setup, so it stops F5 when something else shows that
         // the project uses Connector Triggers. Otherwise it is skipped, so that it doesn't block unrelated projects.
         let usesConnectorTriggers = !!savedModes?.length ||
             getConnectorAzdAuthProjectPath({ projectPath, folderPath: projectPath }) !== undefined;
         let webhook = savedWebhook;
         if (!savedWebhook) {
-            const readErrors: FileSystemError[] = [];
-            const detected = await detectConnectorTriggers(projectPath, usesConnectorTriggers ? undefined :
-                error => { readErrors.push(error); });
+            const scanErrors: Error[] = [];
+            const detected = await detectConnectorTriggers(projectPath, error => {
+                logScanError(context, error);
+                scanErrors.push(error);
+            });
             usesConnectorTriggers ||= detected.any;
             webhook = detected.webhook;
-            if (readErrors.length > 0) {
+            if (scanErrors.length > 0) {
                 if (usesConnectorTriggers) {
-                    throw readErrors[0];
+                    throw scanErrors[0];
                 }
-                readErrors.forEach(error => logUnreadableFile(context, error));
                 context.telemetry.properties.connectorPollTriggerDetected = 'false';
                 return;
             }
@@ -130,11 +131,15 @@ export async function validateConnectorNamespacePreDebug(
         try {
             foundBindings = await dependencies.bindingResolver.find(context, projectPath);
         } catch (error) {
-            // Every file was just read without finding a trigger, so one that can't be read again doesn't matter.
-            if (usesConnectorTriggers || !(error instanceof FileSystemError)) {
+            if (parseError(error).isUserCancelledError) {
                 throw error;
             }
-            logUnreadableFile(context, error);
+            // This only reads local project files, so the error is safe to log.
+            logScanError(context, error);
+            // Every file was just checked without finding a trigger, so one that can't be checked again doesn't matter.
+            if (usesConnectorTriggers || !isConnectorTriggerScanError(error)) {
+                throw error;
+            }
         }
         context.telemetry.properties.connectorPollTriggerDetected = String(foundBindings.length > 0);
         if (foundBindings.length === 0) {
@@ -239,7 +244,7 @@ export async function validateConnectorNamespacePreDebug(
             await authorizePollingScopes(context, dependencies, projectPath, azdBindings, updatedSettings, environment);
         }
     } catch (error) {
-        if (isUserCancelledError(error) || error instanceof ConnectorTriggerF5SetupError) {
+        if (parseError(error).isUserCancelledError || error instanceof ConnectorTriggerF5SetupError) {
             throw error;
         }
 
@@ -412,11 +417,11 @@ async function configureMultipleEvents(
     context.telemetry.properties.connectorF5SetupResult = 'completed';
 }
 
-function logUnreadableFile(context: IActionContext, error: FileSystemError): void {
-    context.telemetry.properties.connectorUnreadableSourceFile = 'true';
+function logScanError(context: IActionContext, error: unknown): void {
+    context.telemetry.properties.connectorTriggerScanIncomplete = 'true';
     ext.outputChannel.appendLog(localize(
-        'connectorUnreadableSourceFile',
-        'Skipped a source file that could not be read when checking for Connector Triggers: {0}',
+        'connectorTriggerScanIncomplete',
+        'Could not check the whole project for Connector Triggers: {0}',
         parseError(error).message,
     ));
 }

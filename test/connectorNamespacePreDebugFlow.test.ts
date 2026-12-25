@@ -8,7 +8,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { FileSystemError, Position, Uri, WorkspaceEdit, workspace } from 'vscode';
+import { CancellationError, FileSystemError, Position, Uri, WorkspaceEdit, workspace } from 'vscode';
 import type * as vscode from 'vscode';
 import { detectConnectorTriggers } from '../src/connectorTrigger/connectorTriggerBindings';
 import { ConnectorTriggerProjectMetadataError } from '../src/connectorTrigger/connectorTriggerProjectMetadata';
@@ -98,9 +98,6 @@ suite('Connector Namespace pre-debug flow', () => {
     async function withUnreadableSourceFile(action: () => Promise<void>, shouldFail: (read: number) => boolean = () => true,
         error: Error = FileSystemError.NoPermissions('synthetic read failure: unreadable.py'), content: string = ''): Promise<string[]> {
         let reads = 0;
-        const logs: string[] = [];
-        const outputChannel = ext.outputChannel;
-        const appendLog = outputChannel.appendLog;
         const unreadablePath = path.join(projectPath, 'unreadable.py');
         await fs.promises.writeFile(unreadablePath, content);
         const readFile = AzExtFsExtra.readFile;
@@ -110,14 +107,65 @@ suite('Connector Namespace pre-debug flow', () => {
             }
             return await readFile(resource);
         };
+        try {
+            return (await captureLogs(action)).filter(log => log.includes('unreadable.py'));
+        } finally {
+            AzExtFsExtra.readFile = readFile;
+        }
+    }
+
+    async function withFailingFileSearch(action: () => Promise<void>, shouldFail: (search: number) => boolean = () => true,
+        error: Error = new Error('spawn rg.exe ENOENT')): Promise<string[]> {
+        let searches = 0;
+        const findFiles = workspace.findFiles;
+        workspace.findFiles = async (...args) => {
+            if (shouldFail(++searches)) {
+                throw error;
+            }
+            return await findFiles(...args);
+        };
+        try {
+            return (await captureLogs(action)).filter(log => log.includes(error.message));
+        } finally {
+            workspace.findFiles = findFiles;
+        }
+    }
+
+    async function captureLogs(action: () => Promise<void>): Promise<string[]> {
+        const logs: string[] = [];
+        const outputChannel = ext.outputChannel;
+        const appendLog = outputChannel.appendLog;
         outputChannel.appendLog = value => { logs.push(value); };
         try {
             await action();
         } finally {
-            AzExtFsExtra.readFile = readFile;
             outputChannel.appendLog = appendLog;
         }
-        return logs.filter(log => log.includes('unreadable.py'));
+        return logs;
+    }
+
+    // Longer than a regular expression can match, so checking the file throws.
+    function getUnparseableSource(prefix: string = ''): string {
+        return `${prefix}DATA = "${'A'.repeat(9_000_000)}"\n`;
+    }
+
+    function getConnectorSource(deliveryMode: string): string {
+        return `import azure.functions as func
+
+app = func.FunctionApp()
+
+@app.function_name(name="OnNewItem")
+@app.connector_trigger(arg_name="item", delivery_mode=func.DeliveryMode.${deliveryMode}, connection="${binding.connectionSettingName}", trigger_config_name="%${configKey}%")
+def on_new_item(item: str) -> None:
+    pass
+`;
+    }
+
+    async function writeRecordedPollEvent(): Promise<void> {
+        await fs.promises.mkdir(path.join(projectPath, '.vscode'), { recursive: true });
+        await fs.promises.writeFile(path.join(projectPath, '.vscode', 'settings.json'), JSON.stringify({
+            'azureFunctions.connectorTriggerEvents': [{ connectorId: 'custom', operationId: 'Event', deliveryMode: 'poll' }],
+        }));
     }
 
     async function readSettings(): Promise<string> {
@@ -528,7 +576,7 @@ def work(msg: func.QueueMessage) -> None:
 
         assert.strictEqual(logs.length, 1);
         assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
-        assert.strictEqual(harness.context.telemetry.properties.connectorUnreadableSourceFile, 'true');
+        assert.strictEqual(harness.context.telemetry.properties.connectorTriggerScanIncomplete, 'true');
         assert.deepStrictEqual(harness.prompts, []);
         assert.deepStrictEqual(harness.azureCalls, []);
     });
@@ -541,14 +589,14 @@ def work(msg: func.QueueMessage) -> None:
             validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), read => read > 1);
 
         assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
-        assert.strictEqual(harness.context.telemetry.properties.connectorUnreadableSourceFile, 'true');
+        assert.strictEqual(harness.context.telemetry.properties.connectorTriggerScanIncomplete, 'true');
         assert.deepStrictEqual(harness.prompts, []);
     });
 
     test('does not hide errors other than unreadable source files', async () => {
         for (const error of [new UserCancelledError('synthetic'), new TypeError('synthetic')]) {
             await withUnreadableSourceFile(async () => {
-                await assert.rejects(detectConnectorTriggers(projectPath, () => assert.fail('Only file errors can be skipped')),
+                await assert.rejects(detectConnectorTriggers(projectPath, () => assert.fail('Only scan errors can be skipped')),
                     actual => actual === error);
             }, undefined, error);
         }
@@ -563,23 +611,14 @@ def work(msg: func.QueueMessage) -> None:
             assert.deepStrictEqual(harness.prompts, []);
         };
         const sourcePath = path.join(projectPath, 'function_app.py');
-        const getSource = (deliveryMode: string) => `import azure.functions as func
-
-app = func.FunctionApp()
-
-@app.function_name(name="OnNewItem")
-@app.connector_trigger(arg_name="item", delivery_mode=func.DeliveryMode.${deliveryMode}, connection="${binding.connectionSettingName}", trigger_config_name="%${configKey}%")
-def on_new_item(item: str) -> None:
-    pass
-`;
         for (const deliveryMode of ['POLL', 'WEBHOOK']) {
-            await fs.promises.writeFile(sourcePath, getSource(deliveryMode));
+            await fs.promises.writeFile(sourcePath, getConnectorSource(deliveryMode));
             await run();
         }
 
         // The trigger was found, but its file can't be read again to set it up.
         await fs.promises.rm(sourcePath);
-        await run(read => read > 1, getSource('POLL'));
+        await run(read => read > 1, getConnectorSource('POLL'));
 
         // Only the unreadable file can contain the trigger, but an event was recorded or authentication is running.
         await ensureConnectorAzdAuthServer(projectPath, [undefined], { pinCredential: true },
@@ -589,11 +628,96 @@ def on_new_item(item: str) -> None:
         } finally {
             disposeConnectorAzdAuthServer(projectPath);
         }
-        await fs.promises.mkdir(path.join(projectPath, '.vscode'), { recursive: true });
-        await fs.promises.writeFile(path.join(projectPath, '.vscode', 'settings.json'), JSON.stringify({
-            'azureFunctions.connectorTriggerEvents': [{ connectorId: 'custom', operationId: 'Event', deliveryMode: 'poll' }],
-        }));
+        await writeRecordedPollEvent();
         await run();
+    });
+
+    test('does not block projects without Connector Triggers when the project files cannot be searched', async () => {
+        await fs.promises.writeFile(path.join(projectPath, 'function_app.py'), 'app = make_app()\n');
+        // The first two searches look for any trigger and the next two for polling triggers.
+        for (const shouldFail of [() => true, (search: number) => search > 2]) {
+            const harness = await createHarness();
+            harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+
+            const logs = await withFailingFileSearch(() =>
+                validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), shouldFail);
+
+            assert.ok(logs.length > 0, 'The real cause is logged');
+            assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
+            assert.strictEqual(harness.context.telemetry.properties.connectorTriggerScanIncomplete, 'true');
+            assert.deepStrictEqual(harness.prompts, []);
+            assert.deepStrictEqual(harness.azureCalls, []);
+        }
+    });
+
+    test('does not block projects without Connector Triggers when a source file cannot be parsed', async () => {
+        await fs.promises.writeFile(path.join(projectPath, 'function_app.py'), 'app = make_app()\n');
+        await fs.promises.writeFile(path.join(projectPath, 'data.py'), getUnparseableSource());
+        const harness = await createHarness();
+        harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+
+        const logs = await captureLogs(() =>
+            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies));
+
+        assert.strictEqual(logs.filter(log => log.includes('data.py') && log.includes('Maximum call stack size exceeded')).length, 1);
+        assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
+        assert.deepStrictEqual(harness.prompts, []);
+        assert.deepStrictEqual(harness.azureCalls, []);
+    });
+
+    test('still stops when the project uses Connector Triggers but cannot be fully checked', async () => {
+        const stops = async (cause: string) => {
+            const harness = await createHarness();
+            harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+            const logs = await captureLogs(() => assert.rejects(
+                validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), ConnectorTriggerF5SetupError));
+            assert.ok(logs.some(log => log.includes(cause)), 'The real cause is logged');
+            assert.deepStrictEqual(harness.prompts, []);
+        };
+        const sourcePath = path.join(projectPath, 'function_app.py');
+        const dataPath = path.join(projectPath, 'data.py');
+        const parseFailure = 'Maximum call stack size exceeded';
+
+        // Another file has the trigger.
+        await fs.promises.writeFile(sourcePath, getConnectorSource('POLL'));
+        await fs.promises.writeFile(dataPath, getUnparseableSource());
+        await stops(parseFailure);
+        await fs.promises.rm(dataPath);
+        await withFailingFileSearch(() => stops('spawn'), search => search === 1);
+
+        // The file that can't be parsed has the trigger.
+        await fs.promises.writeFile(sourcePath, getUnparseableSource(getConnectorSource('POLL')));
+        await stops(parseFailure);
+
+        // Only the recorded event shows that the project uses Connector Triggers.
+        await writeRecordedPollEvent();
+        await fs.promises.writeFile(sourcePath, getUnparseableSource());
+        await stops(parseFailure);
+        await fs.promises.rm(sourcePath);
+        await withFailingFileSearch(() => stops('spawn'));
+    });
+
+    test('still stops when registrations in a loop cannot be determined', async () => {
+        await fs.promises.writeFile(path.join(projectPath, 'app.ts'),
+            "function register(names: string[]) { for (const name of names) { app.connectorTrigger(name, { deliveryMode: 'Poll' }); } }\n");
+        const harness = await createHarness();
+        harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+        const logs = await captureLogs(() => assert.rejects(
+            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), ConnectorTriggerF5SetupError));
+        assert.ok(logs.some(log => log.includes('app.ts')));
+    });
+
+    test('still cancels when the check for Connector Triggers is cancelled', async () => {
+        for (const error of [new UserCancelledError('synthetic'), new CancellationError()]) {
+            for (const failingSearch of [1, 3]) {
+                const harness = await createHarness();
+                harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+                const logs = await withFailingFileSearch(() => assert.rejects(
+                    validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies),
+                    actual => actual === error), search => search === failingSearch, error);
+                assert.deepStrictEqual(logs, []);
+            }
+        }
     });
 
     test('checks the delivery mode recorded for each event before inspecting code', async () => {
