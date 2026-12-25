@@ -6,6 +6,7 @@
 * [[5330](https://github.com/microsoft/vscode-azurefunctions/pull/5330)] Remove the outdated pre-flight check that stopped Durable Task Scheduler creation when the `Microsoft.DurableTask` provider was not registered, so the wizard now registers it ([5244](https://github.com/microsoft/vscode-azurefunctions/issues/5244))
 * [[5429](https://github.com/microsoft/vscode-azurefunctions/pull/5429)] Remove unused generic polling trigger placeholders from generated connector project settings while preserving settings required by generated bindings ([5418](https://github.com/microsoft/vscode-azurefunctions/issues/5418)).
 * [[5431](https://github.com/microsoft/vscode-azurefunctions/pull/5431)] Keep explicitly selected Connector Trigger functions enabled when a new project inherits disabled settings from its sample ([5417](https://github.com/microsoft/vscode-azurefunctions/issues/5417)).
+* Hide the empty box on the Configure Connector Trigger page until a subscription is selected ([5443](https://github.com/microsoft/vscode-azurefunctions/issues/5443)).
 
 ## 1.23.0 - 2026-11-17
 
