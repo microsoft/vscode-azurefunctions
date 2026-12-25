@@ -358,6 +358,43 @@ suite('Connector Trigger parameter webview', () => {
         }
     });
 
+    test('shows tenant and cloud details only while a subscription is selected (#5443)', async () => {
+        const fixture = await createSetupForm(undefined, createSetupScopes({
+            listSubscriptions: async (_context, showAll) => showAll ? [
+                { id: 'first-subscription', label: 'First subscription' },
+                { id: 'second-subscription', label: 'Second subscription' },
+            ] : [],
+            getSubscription: async (_context, { id, accountId }) => ({
+                id, accountId, tenantId: `${id}-tenant`,
+                environment: { name: `${id}-cloud`, resourceManagerEndpointUrl: 'https://management.azure.com/' },
+            }),
+        }), false);
+        const viewModel = createConnectorTriggerSetupViewModel(fixture.request);
+        const details = (resources?: ConnectorSetupResourceState) => {
+            const html = renderToStaticMarkup(createElement(ConnectorTriggerSetupPage, {
+                viewModel, resources,
+                sendResource: () => undefined, sendParameter: () => undefined, cancel: () => undefined,
+            }));
+            return [...html.matchAll(/<dl\b[^>]*>(.*?)<\/dl>/gs)]
+                .map(([, list]) => [...list.matchAll(/<dd>(.*?)<\/dd>/g)].map(([, value]) => value));
+        };
+        assert.deepStrictEqual(details(), [], 'before the first host reply');
+        await fixture.initialize(false);
+        await fixture.send({ command: 'loadAllSubscriptions' });
+        assert.deepStrictEqual(details(fixture.form.state), [], 'before a subscription is selected');
+
+        for (const [index, id] of ['first-subscription', 'second-subscription'].entries()) {
+            const firstChange = fixture.changes.length;
+            await fixture.send({ command: 'selectSubscription', id: fixture.form.state.subscriptionOptions[index].id });
+            assert.deepStrictEqual(details(fixture.changes[firstChange]), [], `while ${id} loads`);
+            assert.deepStrictEqual(details(fixture.form.state), [[`${id}-tenant`, `${id}-cloud`]], `after ${id} is selected`);
+        }
+
+        await fixture.send({ command: 'loadFilteredSubscriptions' });
+        assert.strictEqual(fixture.form.state.subscriptionId, '');
+        assert.deepStrictEqual(details(fixture.form.state), [], 'after the selection is cleared');
+    });
+
     test('immediately shows busy approval feedback before receiving a host reply and preserves the resource choices', async () => {
         const fixture = await createSetupForm();
         await fixture.initialize();
