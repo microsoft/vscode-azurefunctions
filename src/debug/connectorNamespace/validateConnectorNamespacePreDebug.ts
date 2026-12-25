@@ -4,12 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { UserCancelledError, isUserCancelledError, parseError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import * as os from 'os';
 import * as path from 'path';
 import { type MessageItem } from 'vscode';
 import { getConnectorSampleOperationFunctions } from '../../connectorTrigger/connectorSampleProject';
 import { detectConnectorTriggers, filterEnabledConnectorBindings, isConnectorTriggerScanError } from '../../connectorTrigger/connectorTriggerBindings';
 import { getConnectorTriggerEventIdentity } from '../../connectorTrigger/connectorTriggerEventIdentity';
 import { ConnectorTriggerProjectMetadataError, readConnectorTriggerEventDeliveryModes } from '../../connectorTrigger/connectorTriggerProjectMetadata';
+import { escapeRegExp } from '../../connectorTrigger/connectorTriggerUtils';
 import { localSettingsFileName } from '../../constants';
 import { ext } from '../../extensionVariables';
 import { getLocalSettingsJson, type ILocalSettingsJson } from '../../funcConfig/local.settings';
@@ -96,7 +98,7 @@ export async function validateConnectorNamespacePreDebug(
         if (!savedWebhook) {
             const scanErrors: Error[] = [];
             const detected = await detectConnectorTriggers(projectPath, error => {
-                logScanError(context, error);
+                logScanError(context, projectPath, error);
                 scanErrors.push(error);
             });
             usesConnectorTriggers ||= detected.any;
@@ -135,7 +137,7 @@ export async function validateConnectorNamespacePreDebug(
                 throw error;
             }
             // This only reads local project files, so the error is safe to log.
-            logScanError(context, error);
+            logScanError(context, projectPath, error);
             // Every file was just checked without finding a trigger, so one that can't be checked again doesn't matter.
             if (usesConnectorTriggers || !isConnectorTriggerScanError(error)) {
                 throw error;
@@ -417,12 +419,16 @@ async function configureMultipleEvents(
     context.telemetry.properties.connectorF5SetupResult = 'completed';
 }
 
-function logScanError(context: IActionContext, error: unknown): void {
+function logScanError(context: IActionContext, projectPath: string, error: unknown): void {
     context.telemetry.properties.connectorTriggerScanIncomplete = 'true';
+    // People share this log, so shorten paths that can show a user name or private folder names.
+    const message = parseError(error).message
+        .replace(new RegExp(escapeRegExp(projectPath), 'gi'), '.')
+        .replace(new RegExp(escapeRegExp(os.homedir()), 'gi'), '~');
     ext.outputChannel.appendLog(localize(
         'connectorTriggerScanIncomplete',
         'Could not check the whole project for Connector Triggers: {0}',
-        parseError(error).message,
+        message,
     ));
 }
 

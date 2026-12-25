@@ -125,7 +125,7 @@ suite('Connector Namespace pre-debug flow', () => {
             return await findFiles(...args);
         };
         try {
-            return (await captureLogs(action)).filter(log => log.includes(error.message));
+            return (await captureLogs(action)).filter(log => log.includes('ENOENT'));
         } finally {
             workspace.findFiles = findFiles;
         }
@@ -659,10 +659,36 @@ def work(msg: func.QueueMessage) -> None:
         const logs = await captureLogs(() =>
             validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies));
 
-        assert.strictEqual(logs.filter(log => log.includes('data.py') && log.includes('Maximum call stack size exceeded')).length, 1);
+        assert.strictEqual(logs.filter(log => log.includes('"data.py"') && log.includes('Maximum call stack size exceeded')).length, 1);
         assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
         assert.deepStrictEqual(harness.prompts, []);
         assert.deepStrictEqual(harness.azureCalls, []);
+    });
+
+    test('does not log full paths when the project cannot be fully checked', async () => {
+        const run = async () => {
+            const harness = await createHarness();
+            harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+            await validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies);
+        };
+        const hidesPaths = (logs: string[], expected: string) => {
+            assert.ok(logs.some(log => log.includes(expected)), logs.join('\n'));
+            for (const folder of [projectPath, os.homedir()]) {
+                assert.ok(!logs.some(log => log.toLowerCase().includes(folder.toLowerCase())), logs.join('\n'));
+            }
+        };
+
+        const unreadablePath = path.join(projectPath, 'unreadable.py');
+        hidesPaths(await withUnreadableSourceFile(run, undefined,
+            FileSystemError.NoPermissions(`EPERM: open '${unreadablePath.toLowerCase()}'`)), `EPERM: open '.${path.sep}unreadable.py'`);
+        await fs.promises.rm(unreadablePath);
+
+        const searchPath = path.join('tools', 'rg.exe');
+        hidesPaths(await withFailingFileSearch(run, undefined,
+            new Error(`spawn ${path.join(os.homedir(), searchPath)} ENOENT`)), `spawn ~${path.sep}${searchPath} ENOENT`);
+
+        await fs.promises.writeFile(path.join(projectPath, 'data.py'), getUnparseableSource());
+        hidesPaths(await captureLogs(run), 'Could not parse "data.py"');
     });
 
     test('still stops when the project uses Connector Triggers but cannot be fully checked', async () => {

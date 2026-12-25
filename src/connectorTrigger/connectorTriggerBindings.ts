@@ -148,7 +148,7 @@ async function findRegistrations(
                 throw error;
             }
             onScanError(new ConnectorTriggerScanError(
-                localize('connectorSourceParseFailed', 'Could not parse "{0}": {1}', file.fsPath, parseError(error).message),
+                localize('connectorSourceParseFailed', 'Could not parse "{0}": {1}', path.relative(projectPath, file.fsPath), parseError(error).message),
                 { cause: error },
             ));
             if (connectorMentionPattern.test(content)) {
