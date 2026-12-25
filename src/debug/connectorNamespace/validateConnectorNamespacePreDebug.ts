@@ -3,13 +3,15 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { UserCancelledError, isUserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { UserCancelledError, isUserCancelledError, parseError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import * as os from 'os';
 import * as path from 'path';
 import { type MessageItem } from 'vscode';
 import { getConnectorSampleOperationFunctions } from '../../connectorTrigger/connectorSampleProject';
-import { filterEnabledConnectorBindings, findWebhookConnectorRegistrations } from '../../connectorTrigger/connectorTriggerBindings';
+import { detectConnectorTriggers, filterEnabledConnectorBindings, isConnectorTriggerScanError } from '../../connectorTrigger/connectorTriggerBindings';
 import { getConnectorTriggerEventIdentity } from '../../connectorTrigger/connectorTriggerEventIdentity';
 import { ConnectorTriggerProjectMetadataError, readConnectorTriggerEventDeliveryModes } from '../../connectorTrigger/connectorTriggerProjectMetadata';
+import { escapeRegExp } from '../../connectorTrigger/connectorTriggerUtils';
 import { localSettingsFileName } from '../../constants';
 import { ext } from '../../extensionVariables';
 import { getLocalSettingsJson, type ILocalSettingsJson } from '../../funcConfig/local.settings';
@@ -22,6 +24,7 @@ import {
     disposeConnectorAzdAuthServer,
     ensureConnectorAzdAuthServer,
     getConnectorAzdAuthAccount,
+    getConnectorAzdAuthProjectPath,
     removeConnectorAzdAuthEnvironment,
     updateConnectorAzdAuthIdentity,
     type ConnectorAzdAuthAccount,
@@ -87,7 +90,27 @@ export async function validateConnectorNamespacePreDebug(
         const savedModes = await readOptionalProjectMetadata(context, () => readConnectorTriggerEventDeliveryModes(projectPath));
         const savedWebhook = !!savedModes?.includes('webhook');
         context.telemetry.properties.connectorDeliveryModeSource = savedWebhook ? 'setting' : 'code';
-        const webhook = savedWebhook || (await findWebhookConnectorRegistrations(projectPath)).length > 0;
+        // Anything that can't be checked may hide a trigger that needs setup, so it stops F5 when something else shows that
+        // the project uses Connector Triggers. Otherwise it is skipped, so that it doesn't block unrelated projects.
+        let usesConnectorTriggers = !!savedModes?.length ||
+            getConnectorAzdAuthProjectPath({ projectPath, folderPath: projectPath }) !== undefined;
+        let webhook = savedWebhook;
+        if (!savedWebhook) {
+            const scanErrors: Error[] = [];
+            const detected = await detectConnectorTriggers(projectPath, error => {
+                logScanError(context, projectPath, error);
+                scanErrors.push(error);
+            });
+            usesConnectorTriggers ||= detected.any;
+            webhook = detected.webhook;
+            if (scanErrors.length > 0) {
+                if (usesConnectorTriggers) {
+                    throw scanErrors[0];
+                }
+                context.telemetry.properties.connectorPollTriggerDetected = 'false';
+                return;
+            }
+        }
         if (webhook) {
             context.telemetry.properties.connectorWebhookTriggerDetected = 'true';
             const debug: MessageItem = { title: localize('debug', 'Debug') };
@@ -106,7 +129,20 @@ export async function validateConnectorNamespacePreDebug(
         const dependencies: ConnectorTriggerF5Dependencies = hostLaunch ?
             { ...baseDependencies, hostLaunch: removeInjectedHostLaunchEnvironment(projectPath, hostLaunch) } :
             baseDependencies;
-        const foundBindings = await dependencies.bindingResolver.find(context, projectPath);
+        let foundBindings: ConnectorTriggerLocalBinding[] = [];
+        try {
+            foundBindings = await dependencies.bindingResolver.find(context, projectPath);
+        } catch (error) {
+            if (parseError(error).isUserCancelledError) {
+                throw error;
+            }
+            // This only reads local project files, so the error is safe to log.
+            logScanError(context, projectPath, error);
+            // Every file was just checked without finding a trigger, so one that can't be checked again doesn't matter.
+            if (usesConnectorTriggers || !isConnectorTriggerScanError(error)) {
+                throw error;
+            }
+        }
         context.telemetry.properties.connectorPollTriggerDetected = String(foundBindings.length > 0);
         if (foundBindings.length === 0) {
             (dependencies.azdAuth ?? defaultAzdAuthPreparer).dispose(projectPath);
@@ -210,7 +246,7 @@ export async function validateConnectorNamespacePreDebug(
             await authorizePollingScopes(context, dependencies, projectPath, azdBindings, updatedSettings, environment);
         }
     } catch (error) {
-        if (isUserCancelledError(error) || error instanceof ConnectorTriggerF5SetupError) {
+        if (parseError(error).isUserCancelledError || error instanceof ConnectorTriggerF5SetupError) {
             throw error;
         }
 
@@ -381,6 +417,19 @@ async function configureMultipleEvents(
     }
     setupSession?.dispose();
     context.telemetry.properties.connectorF5SetupResult = 'completed';
+}
+
+function logScanError(context: IActionContext, projectPath: string, error: unknown): void {
+    context.telemetry.properties.connectorTriggerScanIncomplete = 'true';
+    // People share this log, so shorten paths that can show a user name or private folder names.
+    const message = parseError(error).message
+        .replace(new RegExp(escapeRegExp(projectPath), 'gi'), '.')
+        .replace(new RegExp(escapeRegExp(os.homedir()), 'gi'), '~');
+    ext.outputChannel.appendLog(localize(
+        'connectorTriggerScanIncomplete',
+        'Could not check the whole project for Connector Triggers: {0}',
+        message,
+    ));
 }
 
 /**
