@@ -12,7 +12,7 @@ import { parseInvocationCollection, serializeInvocationCollection } from '../../
 import { planInvocationChain } from '../../src/azureInvoke/httpInvocation';
 import { InvocationRunState } from '../../src/azureInvoke/invocationRunner/InvocationRunStatus';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
-import { formatResponseBody } from '../../src/webviews/azureInvoke/views/formatResponseBody';
+import { formatResponseBody, splitIntoBlocks } from '../../src/webviews/azureInvoke/views/formatResponseBody';
 import { getTestApi } from '../utils/testApiAccess';
 import { accountChain, compactResponseJson, createInvoke, createInvokeWithEditors, formattedResponseJson, request, runEditorScript, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
@@ -334,6 +334,15 @@ suite('Azure Invoke request editor', () => {
         }
         // Formatting that isn't linear takes minutes on these bodies.
         assert.ok(Date.now() - started < 5000, 'Formatting was too slow.');
+    });
+
+    test('a long response is split into blocks of whole lines without changing its text', () => {
+        for (const text of ['', 'one line', 'a\r\nb\r\n', '\n'.repeat(1200), Array.from({ length: 1200 }, (_, line) => `line ${line}`).join('\n')]) {
+            const blocks = splitIntoBlocks(text);
+            assert.strictEqual(blocks.join(''), text);
+            assert.ok(blocks.slice(0, -1).every(block => block.endsWith('\n')), 'A line was split across blocks.');
+            assert.ok(blocks.every(block => block.split('\n').length <= 501), 'A block is too long to display quickly.');
+        }
     });
 
     test('JSON responses are indented in the request editor without changing values', async () => {
