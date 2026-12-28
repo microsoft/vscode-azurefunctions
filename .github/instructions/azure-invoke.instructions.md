@@ -19,7 +19,7 @@ Run a single request or chain several together by passing values from earlier re
 
 - **Collection**: `src/azureInvoke/InvocationCollection.ts`. Saved definitions for this VS Code session: name, URL, method, headers, query, body, group, and dependency links. Validates every save as a whole (unique IDs, no cycles, no missing prerequisites) and always returns copies. Knows nothing about HTTP, tabs, or run results. Fires `onDidChange`.
 - **Chain runner**: `src/azureInvoke/invocationRunner/ChainInvocationRunner.ts`. Sends a saved invocation, optionally with its prerequisite chain, and records each invocation's latest run status. Owns prerequisite outputs (reused only while their definitions and inputs are unchanged), run reservations (so overlapping runs cannot repeat side effects), and statuses. Reads the collection; never edits it. Fires `onDidChangeStatus`. `RunState.ts`, in the same folder, holds that state for the open collection; clearing the runner swaps in a fresh instance, so a run that finishes late writes only to the discarded one. `InvocationRunStatus.ts` defines the status model that the tree and MCP tools read, and `InvocationRunOptions.ts` defines the options for `sendRequest`.
-- **Invocation runner**: `src/azureInvoke/invocationRunner/InvocationRunner.ts`. One invocation's single in-flight request: send, cancel, and the latest started/result messages. The chain runner keeps one per invocation and shares it with that invocation's editor, so a run started by an MCP tool shows live in an open tab and Cancel in the tab stops it.
+- **Invocation runner**: `src/azureInvoke/invocationRunner/InvocationRunner.ts`. One invocation's single in-flight request: send, cancel, and the latest started/result messages. The chain runner keeps one per invocation and shares it with that invocation's editor, so a run started by an MCP tool shows live in an open tab and Cancel in the tab stops it. Closing a tab cancels only the runs that tab started; closing an unsaved draft's tab also releases its runner, which cancels any run.
 - **Editor manager**: `src/webviews/azureInvoke/extension/InvocationEditorManager.ts`. The open editor tabs, at most one per invocation. Wires each tab's Save to the collection and Send to the chain runner, and refreshes dependency pickers when the collection changes.
 - **Editor**: `src/webviews/azureInvoke/extension/InvocationEditor.ts`. One webview tab. Handles `ready`, `sendRequest`, `abortRequest`, `saveRequest`, `renameRequest` messages. Receives save/send as callbacks; does not import the collection or runners.
 - **Tree**: `src/tree/azureInvoke/`. `AzureInvokeTreeDataProvider` only builds root items and refreshes on collection or status changes. `InvocationItem` and `InvocationGroupItem` render themselves.
@@ -34,7 +34,7 @@ Run a single request or chain several together by passing values from earlier re
 
 Send from a tab: editor -> chain runner `sendRequest` -> collection for saved prerequisites -> bindings resolved from earlier outputs -> invocation runner sends -> messages stream to the tab -> status recorded -> tree refreshes.
 
-Opening a collection file: confirm, close all editors, clear the chain runner, replace the collection. Run status must not carry over between collections.
+Opening a collection file: read and validate the file, confirm when there is work to lose, close all editors, clear the chain runner, replace the collection. Run status must not carry over between collections.
 
 ## Request bindings
 

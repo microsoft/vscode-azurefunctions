@@ -441,7 +441,7 @@ suite('Azure Invoke MCP tools', () => {
         }
     });
 
-    test('MCP execution supports editor cancellation, busy rejection, client cancellation, and closing the panel', async () => {
+    test('MCP execution supports editor cancellation, busy rejection, client cancellation, and keeps running when the panel closes', async () => {
         const invoke = await createInvokeWithEditors();
         const saved = { ...invocation(), request: request({ url: `${testServer.baseUrl}/slow-body` }) };
         invoke.collection.save(saved);
@@ -483,6 +483,7 @@ suite('Azure Invoke MCP tools', () => {
                 assert.ok('isError' in result && result.isError);
                 assert.ok(!JSON.stringify(result).includes('nonNull'));
             }
+            // The tool started these runs, so closing the tab leaves them running and only the client's signal cancels them.
             // Close the editor last because disposal cannot be undone for the next run.
             for (const closeEditor of [false, true]) {
                 const abort = new AbortController();
@@ -491,9 +492,9 @@ suite('Azure Invoke MCP tools', () => {
                 await started;
                 if (closeEditor) {
                     editor.panel.dispose();
-                } else {
-                    abort.abort();
+                    assert.strictEqual(invoke.chainRunner.getStatus(saved.id)?.state, 'running');
                 }
+                abort.abort();
                 const result = await running;
                 assert.ok('isError' in result && result.isError);
                 assert.strictEqual(invoke.chainRunner.getStatus(saved.id)?.state, 'cancelled');
