@@ -5,6 +5,8 @@
 
 import { isUserCancelledError, registerOnActionStartHandler, TestUserInput } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
+import { createServer, type ServerResponse } from 'http';
+import { type AddressInfo } from 'net';
 import * as vscode from 'vscode';
 import { InvocationRunState } from '../../src/azureInvoke/invocationRunner/InvocationRunStatus';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
@@ -175,18 +177,111 @@ suite('Azure Invoke request editor', () => {
                 firstValue.value = 'typed';
                 secondName.value = 'renamed';
                 firstValue.dispatchEvent(new Event('input', { bubbles: true }));
+                secondName.dispatchEvent(new Event('input', { bubbles: true }));
                 document.querySelector('#save').click();
                 await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
             `);
             assert.deepStrictEqual(invoke.collection.get('line-breaks')?.request.query, [{ name: 'tag', value: 'typed' }, { name: 'renamed', value: 'x' }]);
             assert.deepStrictEqual(invoke.collection.get('line-breaks')?.request.headers, headers);
+
+            // Clearing a field and retyping the text it showed saves that text, without the hidden line break.
+            await runEditorScript(editor, `
+                const headerValue = document.querySelectorAll('#header-rows input')[1];
+                for (const text of ['', headerValue.value]) {
+                    headerValue.value = text;
+                    headerValue.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+            `);
+            assert.deepStrictEqual(invoke.collection.get('line-breaks')?.request.headers, [{ name: 'x-note', value: 'onetwo' }]);
         } finally {
             editor.panel.dispose();
             invoke.dispose();
         }
     });
 
-    // ---- Response display ----
+    test('editing a disabled row keeps it disabled', async () => {
+        const invoke = await createInvokeWithEditors();
+        const saved = { id: 'disabled-row', name: 'Disabled row', request: request({ query: [{ name: 'debug', value: 'old', enabled: false }] }) };
+        invoke.collection.save(saved);
+        try {
+            await runEditorScript(invoke.editorManager.open(saved, true), `
+                const [, value, enabled] = document.querySelectorAll('#query-rows input');
+                value.value = 'new';
+                value.dispatchEvent(new Event('input', { bubbles: true }));
+                if (enabled.checked) throw new Error('Editing the value turned the row on.');
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+            `);
+            assert.deepStrictEqual(invoke.collection.get(saved.id)?.request.query, [{ name: 'debug', value: 'new', enabled: false }]);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('a prerequisite sent from its tab stays current, with or without saved blank rows', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, target] = accountChain();
+        try {
+            for (const headers of [[], [{ name: '', value: '' }]]) {
+                const prerequisite = { ...source, request: { ...source.request, headers } };
+                invoke.collection.saveMany([prerequisite, target]);
+                // Start without the last pass's response, which the tab would show before the new one arrives.
+                invoke.chainRunner.clear();
+                const editor = invoke.editorManager.open(prerequisite, true);
+                await runEditorScript(editor, `
+                    document.querySelector('#send').click();
+                    await waitFor(() => !document.querySelector('#response-body').hidden);
+                `);
+                assert.strictEqual((await invoke.chainRunner.sendRequest(target, { saved: true })).status, 200);
+                editor.panel.dispose();
+            }
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    // ---- Closing tabs ----
+
+    test('closing a tab cancels the run it started, but not a run started elsewhere', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [, target] = accountChain();
+        // The prerequisite waits for the test to answer, so its tab can close mid-request.
+        const held = createServer((_, response) => heldResponses.push(response));
+        const heldResponses: ServerResponse[] = [];
+        await new Promise<void>(resolve => held.listen(0, '127.0.0.1', resolve));
+        const source = { id: 'create-account', name: 'Held', request: request({ url: `http://127.0.0.1:${(held.address() as AddressInfo).port}/` }) };
+        invoke.collection.saveMany([source, target]);
+        const nextHeldRequest = () => new Promise<void>(resolve => held.once('request', () => resolve()));
+        try {
+            // A chain started elsewhere finishes after its prerequisite's tab closes.
+            const prerequisiteEditor = invoke.editorManager.open(source, true);
+            let arrived = nextHeldRequest();
+            const chain = invoke.chainRunner.sendRequest(target, { saved: true, runDependencies: true });
+            await arrived;
+            prerequisiteEditor.panel.dispose();
+            heldResponses[0].end('{"id":"held"}');
+            assert.strictEqual((await chain).status, 200);
+
+            // A Send started from a tab is cancelled when that tab closes.
+            const senderEditor = invoke.editorManager.open(source, true);
+            arrived = nextHeldRequest();
+            const cancelled = new Promise<void>(resolve => invoke.chainRunner.onDidChangeStatus(() => {
+                if (invoke.chainRunner.getStatus(source.id)?.state === InvocationRunState.Cancelled) {
+                    resolve();
+                }
+            }));
+            await runEditorScript(senderEditor, `document.querySelector('#send').click();`);
+            await arrived;
+            senderEditor.panel.dispose();
+            await cancelled;
+        } finally {
+            invoke.dispose();
+            held.closeAllConnections();
+            await new Promise(resolve => held.close(resolve));
+        }
+    });
 
     test('closing an unsaved draft frees its run state and cancels its run, but a saved request keeps its result', async () => {
         const invoke = await createInvokeWithEditors();
@@ -212,6 +307,8 @@ suite('Azure Invoke request editor', () => {
         }
     });
 
+    // ---- Response display ----
+
     test('response formatting preserves non-JSON bodies, malformed JSON, primitives, and original JSON tokens', () => {
         assert.strictEqual(formatResponseBody(compactResponseJson), formattedResponseJson);
         for (const body of ['', '  plain text\nunchanged  ', '<html>Not JSON</html>', '{"incomplete":', '{"trailing":true,}', '/* comment */ {"value":1}', 'null', 'true', '42', '[]', '{}', '"literal\\nvalue"']) {
@@ -219,6 +316,22 @@ suite('Azure Invoke request editor', () => {
         }
         assert.strictEqual(formatResponseBody('{"escaped":"\\u0061\\n\\\"","duplicate":1,"duplicate":2}'),
             '{\n  "escaped": "\\u0061\\n\\\"",\n  "duplicate": 1,\n  "duplicate": 2\n}');
+    });
+
+    test('response formatting stays fast for long lists and leaves a body unchanged when indenting would make it huge', () => {
+        const nested = (depth: number) => `${'['.repeat(depth)}1${']'.repeat(depth)}`;
+        assert.strictEqual(formatResponseBody(nested(2)), '[\n  [\n    1\n  ]\n]');
+        assert.strictEqual(formatResponseBody('{ "empty": { }, "text": "a, b: [\\"c\\"] \\\\" }'), '{\n  "empty": {},\n  "text": "a, b: [\\"c\\"] \\\\"\n}');
+
+        const items = Array.from({ length: 10000 }, (_, id) => ({ id, name: `user ${id}`, tags: ['a', 'b'] }));
+        const started = Date.now();
+        assert.strictEqual(formatResponseBody(JSON.stringify(items)), JSON.stringify(items, undefined, 2));
+        for (const depth of [3000, 1000000]) {
+            const body = nested(depth);
+            assert.ok(formatResponseBody(body) === body, `A body nested ${depth} levels deep was indented.`);
+        }
+        // Formatting that isn't linear takes minutes on these bodies.
+        assert.ok(Date.now() - started < 5000, 'Formatting was too slow.');
     });
 
     test('JSON responses are indented in the request editor without changing values', async () => {

@@ -24,6 +24,8 @@ import { getHttpRequestViewLabels } from './httpRequestLabels';
 export class InvocationEditor extends WebviewController<HttpRequestViewConfiguration> {
     /** Runner whose messages this tab shows. Shared with the chain runner when the tab is managed. */
     private readonly runner: InvocationRunner;
+    /** Aborted when the tab closes, to cancel the runs this tab started. */
+    private readonly closed = new AbortController();
     /** Current name, which can change through Rename before it's saved. */
     private name: string;
     /** Set once the webview says it's listening. Messages sent before then would be lost. */
@@ -49,9 +51,9 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
         this.name = invocation.name;
         this.runner = execution.runner ?? new InvocationRunner();
 
-        // Closing the tab cancels its run. A shared runner is left for the chain runner to dispose.
+        // A shared runner is left for the chain runner to dispose, and may be running a request started elsewhere.
         this.registerDisposable(this.onDisposed(() => {
-            this.runner.cancel();
+            this.closed.abort();
             if (!execution.runner) {
                 this.runner.dispose();
             }
@@ -69,7 +71,7 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
 
     /**
      * Sends `request` through the chain runner when the tab is managed, or through the tab's own runner otherwise.
-     * Throws if the tab is closed or `request` isn't a valid HTTP request.
+     * Closing the tab cancels the run. Throws if the tab is closed or `request` isn't a valid HTTP request.
      */
     public async sendRequest(request: unknown, options: InvocationRunOptions = {}): Promise<AzInvokeHttpResponse> {
         if (this.isDisposed) {
@@ -79,7 +81,9 @@ export class InvocationEditor extends WebviewController<HttpRequestViewConfigura
             throw new Error(localize('azureInvoke.invalidMessage', 'Invalid Azure Invoke request.'));
         }
 
-        return this.execution.execute ? await this.execution.execute(request, options) : await this.runner.sendRequest(request, options);
+        const signal = options.signal ? AbortSignal.any([this.closed.signal, options.signal]) : this.closed.signal;
+        const runOptions = { ...options, signal };
+        return this.execution.execute ? await this.execution.execute(request, runOptions) : await this.runner.sendRequest(request, runOptions);
     }
 
     /**
