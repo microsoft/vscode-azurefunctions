@@ -6,7 +6,7 @@
 import { httpMethods, type AzInvokeHttpRequest } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { type HttpRequestMessage, type HttpRequestViewConfiguration, type HttpRequestViewLabels, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
 import { EntryTable } from './EntryTable';
-import { formatResponseBody } from './formatResponseBody';
+import { formatResponseBody, splitIntoBlocks } from './formatResponseBody';
 import './httpRequestView.css';
 
 declare global {
@@ -344,7 +344,11 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
                 setSending(false);
                 status.textContent = `${message.response.status} \u00b7 ${message.response.duration} ms`;
                 status.classList.toggle('http-error', message.response.status >= 400);
-                responseBody.textContent = formatResponseBody(message.response.body);
+                responseBody.replaceChildren(...splitIntoBlocks(formatResponseBody(message.response.body)).map(text => {
+                    const block = document.createElement('div');
+                    block.textContent = text;
+                    return block;
+                }));
                 responseBody.hidden = false;
                 getElement('#response-headers pre').textContent = message.response.headers.map(entry => `${entry.name}: ${entry.value}`).join('\n');
                 responseHeaders.hidden = false;

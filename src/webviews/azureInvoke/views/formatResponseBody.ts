@@ -8,6 +8,9 @@ import { createScanner } from 'jsonc-parser';
 /** Longest indented text to display. Indentation can make deeply nested JSON thousands of times larger than the response. */
 const maxFormattedLength = 2_000_000;
 
+/** Most lines to keep in one element. */
+const maxLinesPerBlock = 500;
+
 /**
  * Indents valid JSON for display. Other response text is returned unchanged, and so is JSON too large to display indented.
  */
@@ -21,6 +24,19 @@ export function formatResponseBody(body: string): string {
         throw error;
     }
     return indentJson(body) ?? body;
+}
+
+/**
+ * Splits text into blocks of whole lines, each to be displayed in its own element.
+ * With a screen reader attached, the time to display one element grows with the square of its line count.
+ */
+export function splitIntoBlocks(text: string): string[] {
+    const lines = text.split(/(?<=\n)/);
+    const blocks: string[] = [];
+    for (let start = 0; start < lines.length; start += maxLinesPerBlock) {
+        blocks.push(lines.slice(start, start + maxLinesPerBlock).join(''));
+    }
+    return blocks;
 }
 
 /**
