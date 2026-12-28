@@ -10,7 +10,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { prepareConnectorSampleDeployment } from '../../src/connectorTrigger/connectorSampleDeployment';
-import { findConnectorSampleFunctionPaths, getConnectorSampleOperationFunctions, parseOperationFunctions, resolveConnectorSampleProjectFolder } from '../../src/connectorTrigger/connectorSampleProject';
+import { findConnectorSampleFunctionPaths, findConnectorSampleProject, getConnectorSampleOperationFunctions, parseOperationFunctions, resolveConnectorSampleProjectFolder } from '../../src/connectorTrigger/connectorSampleProject';
 import { getPrunableConnectorSampleHookNames, pruneBicepTriggerEntries, pruneConnectorSampleDeploymentHook, pruneConnectorSampleFunctions, pruneConnectorSampleHookEntries, pruneJsonTriggerEntries, pruneSourceFunctions } from '../../src/connectorTrigger/connectorSamplePruning';
 import { getPollingConnectorBindings } from '../../src/connectorTrigger/connectorTriggerBindings';
 import { getConnectorTriggerEventIdentity } from '../../src/connectorTrigger/connectorTriggerEventIdentity';
@@ -52,6 +52,27 @@ suite('Connector sample project discovery', () => {
 
         assert.strictEqual(await resolveConnectorSampleProjectFolder(path.join(root, 'polling'), 'webhook'), path.join(root, 'webhook'));
         assert.strictEqual(await resolveConnectorSampleProjectFolder(path.join(root, 'webhook'), 'poll'), path.join(root, 'polling'));
+    });
+
+    test('discovers samples that declare their connector by name and keeps the generic fallback for unmapped events', async () => {
+        const writeSample = async (folder: string, connectorName: string): Promise<string> => {
+            const project = path.join(root, folder, 'polling');
+            await AzExtFsExtra.writeFile(path.join(project, 'host.json'), '{}');
+            await AzExtFsExtra.writeFile(path.join(project, 'infra', 'scripts', 'polling-config.json'), JSON.stringify({
+                connectorName, triggers: [{ functionName: 'OnNewItem', operationName: 'OnNewItem' }],
+            }));
+            await AzExtFsExtra.writeFile(path.join(project, 'Functions.cs'), [
+                '[Function("OnNewItem")]',
+                'public void OnNewItem([ConnectorTrigger(DeliveryMode = ConnectorTriggerDeliveryMode.Poll, Connection = "ConnectorNamespace", TriggerConfigName = "%OnNewItemTriggerConfigName%")] ContosoOnNewItemTriggerPayload payload) { }',
+            ].join('\n'));
+            return project;
+        };
+        await writeSample('otherApp', 'contosoextra');
+        const project = await writeSample('contosoApp', 'contoso');
+
+        assert.strictEqual(await findConnectorSampleProject(root, 'contoso', ['OnNewItem'], 'poll'), project);
+        assert.strictEqual(await findConnectorSampleProject(root, 'contoso', ['OnUnmappedItem'], 'poll'), undefined);
+        assert.strictEqual(await findConnectorSampleProject(root, 'fabrikam', ['OnNewItem'], 'poll'), undefined);
     });
 
     test('maps operations to functions from PowerShell deployment hooks', () => {
