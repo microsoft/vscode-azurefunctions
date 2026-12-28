@@ -12,6 +12,9 @@ import { type HttpRequestViewLabels } from '../shared/invocationEditorProtocol';
  * so the table calls `onChange` for those itself.
  */
 export class EntryTable {
+    /** Fields whose loaded text the single-line input can't show, such as a value with a line break. */
+    private readonly loadedFields = new WeakMap<HTMLInputElement, LoadedField>();
+
     public constructor(
         private readonly rows: HTMLElement,
         private readonly addButton: HTMLButtonElement,
@@ -40,18 +43,29 @@ export class EntryTable {
      */
     public read(): AzInvokeHttpFieldRow[] {
         return Array.from(this.rows.children).flatMap(row => {
-            const [name, value, enabled] = row.querySelectorAll('input');
-            if (!name.value.trim() && !value.value) {
+            const [nameInput, valueInput, enabled] = row.querySelectorAll('input');
+            const name = this.readField(nameInput);
+            const value = this.readField(valueInput);
+            if (!name.trim() && !value) {
                 return [];
             }
             return [{
-                name: name.value,
-                value: value.value,
+                name,
+                value,
                 // Omit `enabled` when it's the default (checked) and the original entry didn't set it,
                 // so an untouched row saves back in the same shape it loaded in.
                 ...((row instanceof HTMLElement && row.dataset.explicitEnabled === 'true') || !enabled.checked ? { enabled: enabled.checked } : {}),
             }];
         });
+    }
+
+    /**
+     * Returns the field's text, or its loaded text if the field still shows what it loaded with.
+     * A single-line input drops line breaks, so an unedited field would otherwise save without them.
+     */
+    private readField(input: HTMLInputElement): string {
+        const loaded = this.loadedFields.get(input);
+        return loaded && input.value === loaded.shown ? loaded.original : input.value;
     }
 
     /**
@@ -88,6 +102,9 @@ export class EntryTable {
         input.setAttribute('aria-label', label);
         input.spellcheck = false;
         input.value = value;
+        if (input.value !== value) {
+            this.loadedFields.set(input, { original: value, shown: input.value });
+        }
         return input;
     }
 
@@ -119,4 +136,12 @@ export class EntryTable {
         });
         return remove;
     }
+}
+
+/** A field's loaded text and the text its input shows for it. */
+interface LoadedField {
+    /** The name or value as loaded from the invocation. */
+    original: string;
+    /** What the input shows for `original`, after the browser drops line breaks. */
+    shown: string;
 }
