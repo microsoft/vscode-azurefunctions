@@ -16,8 +16,10 @@ const functionJsonGlob = '*/function.json';
 const connectorSourceGlob = '**/*.{cs,py,js,ts}';
 const connectorCallPattern = /\b(?:(?:app\.)?connectorTrigger(?:<[^()\r\n]+>)?|connectors(?:\.[A-Za-z_$][\w$]*){2})\s*\(\s*["']([^"']+)["']\s*,\s*/gid;
 const structuralTokenPattern = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|[{}()[\],]/g;
-// Loose on purpose: a source file that can't be parsed counts as a Connector Trigger if it mentions one anywhere.
-const connectorMentionPattern = /connector_?trigger|\bconnectors(?:\.[A-Za-z_$][\w$]*){2}/i;
+// Signs that code uses Connector Triggers, whatever the name and options look like. `connectors.x.y(...)` alone could be
+// any library, so it only counts when the file imports the Functions package.
+const connectorTriggerCodePattern = /\bconnector_?trigger(?:Attribute)?\b/i;
+const connectorTriggerStringPattern = /["'`](?:connectorTrigger|@azure\/functions-extensions-connectors)["'`]/i;
 const pythonTokenPattern = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[^\r\n]*/g;
 
 export interface ConnectorTriggerBindingCandidate {
@@ -55,6 +57,7 @@ export async function findConnectorTriggerRegistrations(
 
 /**
  * Checks for Connector Triggers of any delivery mode, and for webhook ones, reading each file once.
+ * If a part of the project can't be checked, any sign of Connector Triggers in the rest counts.
  * @param onScanError Called when files can't be searched, or a source file can't be read or parsed. That part is then skipped.
  */
 export async function detectConnectorTriggers(
@@ -62,17 +65,27 @@ export async function detectConnectorTriggers(
     onScanError: (error: Error) => void,
 ): Promise<{ any: boolean; webhook: boolean }> {
     let webhook = false;
+    let incomplete = false;
+    let hasSign = false;
     const registrations = await findRegistrations(projectPath, data => {
         webhook ||= hasWebhookConnectorBinding(data);
         return getConnectorTriggerRegistrationCountFromFunctionJson(data);
     }, (content, extension) => {
-        const source = getSourceViews(content, extension);
+        // A file that can't be parsed is searched as is, including its comments and strings.
+        let source: SourceViews = { text: content, structure: content };
+        try {
+            source = getSourceViews(content, extension);
+        } finally {
+            hasSign ||= connectorTriggerCodePattern.test(source.structure) || connectorTriggerStringPattern.test(source.text);
+        }
         const triggers = getConnectorTriggerDeliveries(source);
         webhook ||= triggers.some(trigger => trigger.webhook);
-        // Also count calls whose options can't be read, such as `app.connectorTrigger("OnItem", createOptions())`.
-        return [...triggers.map(trigger => trigger.functionName), ...getRegistrationNames(source, connectorCallPattern)];
-    }, onScanError);
-    return { any: registrations.length > 0, webhook };
+        return triggers.map(trigger => trigger.functionName);
+    }, error => {
+        incomplete = true;
+        onScanError(error);
+    });
+    return { any: registrations.length > 0 || (incomplete && hasSign), webhook };
 }
 
 function hasWebhookConnectorBinding(data: unknown): boolean {
@@ -152,9 +165,6 @@ async function findRegistrations(
                 localize('connectorSourceParseFailed', 'Could not parse "{0}": {1}', path.relative(projectPath, file.fsPath), parseError(error).message),
                 { cause: error },
             ));
-            if (connectorMentionPattern.test(content)) {
-                registrations.push(path.basename(file.fsPath));
-            }
         }
     }
     return registrations;

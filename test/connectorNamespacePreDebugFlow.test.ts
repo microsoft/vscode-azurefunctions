@@ -566,20 +566,50 @@ def tick(timer: func.TimerRequest) -> None:
 def work(msg: func.QueueMessage) -> None:
     pass
 `);
-        // An ordinary call that only looks like a connector registration.
-        await fs.promises.writeFile(path.join(projectPath, 'lookup.ts'), "connectors.database.lookup('primary');");
-        const harness = await createHarness();
-        harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+        for (const lookup of [
+            // Ordinary calls that only look like connector registrations.
+            "connectors.database.lookup('primary');",
+            "connectors.database.lookup('primary', readOptions());",
+            "connectors.database.lookup('primary',);",
+            // Mentions that are not code.
+            "// app.connectorTrigger('OnItem', createOptions());\nconsole.log('Add a connectorTrigger from @azure/functions-extensions-connectors');",
+        ]) {
+            await fs.promises.writeFile(path.join(projectPath, 'lookup.ts'), lookup);
+            const harness = await createHarness();
+            harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
 
-        const logs = await withUnreadableSourceFile(() =>
-            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies));
+            const logs = await withUnreadableSourceFile(() =>
+                validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies));
 
-        assert.strictEqual(logs.length, 1);
-        assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
-        assert.strictEqual(harness.context.telemetry.properties.connectorTriggerScanIncomplete, 'true');
-        assert.deepStrictEqual(harness.prompts, []);
-        assert.deepStrictEqual(harness.azureCalls, []);
+            assert.strictEqual(logs.length, 1);
+            assert.strictEqual(harness.context.telemetry.properties.connectorPollTriggerDetected, 'false');
+            assert.strictEqual(harness.context.telemetry.properties.connectorTriggerScanIncomplete, 'true');
+            assert.deepStrictEqual(harness.prompts, []);
+            assert.deepStrictEqual(harness.azureCalls, []);
+        }
     });
+
+    // The check can't tell the name or delivery mode of these triggers.
+    const unrecognizedTriggers: [description: string, fileName: string, content: string][] = [
+        ['options from a call', 'app.ts', 'app.connectorTrigger("OnItem", createOptions());'],
+        ['a name in backticks', 'app.js', "app.connectorTrigger(`OnItem`, { deliveryMode: 'Poll' });"],
+        ['a name in a variable', 'app.ts', "app.connectorTrigger(name, { deliveryMode: 'Poll' });"],
+        ['the connectors package', 'app.ts',
+            "import { connectors } from '@azure/functions-extensions-connectors';\nconnectors.sharepoint.onChangedItems(`OnItem`, createOptions());"],
+        ['a generic trigger', 'function_app.py', '@app.generic_trigger(arg_name="item", type="connectorTrigger")\ndef on_item(item):\n    pass\n'],
+        ['the name of the Python function', 'function_app.py', '@app.connector_trigger(arg_name="item")\ndef on_item(item):\n    pass\n'],
+        ['a C# nameof', 'OnItem.cs', '[Function(nameof(OnItem))] public void OnItem([ConnectorTrigger] string payload) {}'],
+    ];
+    for (const [description, fileName, content] of unrecognizedTriggers) {
+        test(`still stops on an unreadable source file when a Connector Trigger uses ${description}`, async () => {
+            await fs.promises.writeFile(path.join(projectPath, fileName), content);
+            const harness = await createHarness();
+            harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+            await withUnreadableSourceFile(() => assert.rejects(
+                validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), ConnectorTriggerF5SetupError));
+            assert.deepStrictEqual(harness.prompts, []);
+        });
+    }
 
     test('does not block projects without Connector Triggers when a source file can only be read once', async () => {
         const harness = await createHarness();
@@ -616,14 +646,6 @@ def work(msg: func.QueueMessage) -> None:
             await run();
         }
         await fs.promises.rm(sourcePath);
-
-        // The options are not written inline, so the delivery mode is unknown.
-        const appPath = path.join(projectPath, 'app.ts');
-        for (const call of ['app.connectorTrigger', 'connectors.sharepoint.onChangedItems']) {
-            await fs.promises.writeFile(appPath, `${call}("OnItem", createOptions());\n`);
-            await run();
-        }
-        await fs.promises.rm(appPath);
 
         // The trigger was found, but its file can't be read again to set it up.
         await run(read => read > 1, getConnectorSource('POLL'));
