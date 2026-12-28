@@ -615,9 +615,17 @@ def work(msg: func.QueueMessage) -> None:
             await fs.promises.writeFile(sourcePath, getConnectorSource(deliveryMode));
             await run();
         }
+        await fs.promises.rm(sourcePath);
+
+        // The options are not written inline, so the delivery mode is unknown.
+        const appPath = path.join(projectPath, 'app.ts');
+        for (const call of ['app.connectorTrigger', 'connectors.sharepoint.onChangedItems']) {
+            await fs.promises.writeFile(appPath, `${call}("OnItem", createOptions());\n`);
+            await run();
+        }
+        await fs.promises.rm(appPath);
 
         // The trigger was found, but its file can't be read again to set it up.
-        await fs.promises.rm(sourcePath);
         await run(read => read > 1, getConnectorSource('POLL'));
 
         // Only the unreadable file can contain the trigger, but an event was recorded or authentication is running.

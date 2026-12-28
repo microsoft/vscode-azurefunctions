@@ -66,9 +66,11 @@ export async function detectConnectorTriggers(
         webhook ||= hasWebhookConnectorBinding(data);
         return getConnectorTriggerRegistrationCountFromFunctionJson(data);
     }, (content, extension) => {
-        const triggers = getConnectorTriggerDeliveries(content, extension);
+        const source = getSourceViews(content, extension);
+        const triggers = getConnectorTriggerDeliveries(source);
         webhook ||= triggers.some(trigger => trigger.webhook);
-        return triggers.map(trigger => trigger.functionName);
+        // Also count calls whose options can't be read, such as `app.connectorTrigger("OnItem", createOptions())`.
+        return [...triggers.map(trigger => trigger.functionName), ...getRegistrationNames(source, connectorCallPattern)];
     }, onScanError);
     return { any: registrations.length > 0, webhook };
 }
@@ -80,11 +82,10 @@ function hasWebhookConnectorBinding(data: unknown): boolean {
 }
 
 export function getWebhookConnectorRegistrations(content: string, extension: string): string[] {
-    return getConnectorTriggerDeliveries(content, extension).filter(trigger => trigger.webhook).map(trigger => trigger.functionName);
+    return getConnectorTriggerDeliveries(getSourceViews(content, extension)).filter(trigger => trigger.webhook).map(trigger => trigger.functionName);
 }
 
-function getConnectorTriggerDeliveries(content: string, extension: string): { functionName: string; webhook: boolean }[] {
-    const source = getSourceViews(content, extension);
+function getConnectorTriggerDeliveries(source: SourceViews): { functionName: string; webhook: boolean }[] {
     return [
         ...getAttributedConnectorBlocks(source).map(({ functionName, options }) => ({
             functionName,
