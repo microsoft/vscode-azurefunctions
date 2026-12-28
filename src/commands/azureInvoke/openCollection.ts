@@ -10,20 +10,38 @@ import { type HttpInvocation } from '../../azureInvoke/models/azInvokeHttpSchema
 import { ext } from '../../extensionVariables';
 import { localize } from '../../localize';
 
+/** Set while an Open Collection runs, from its confirmation through the file read, so only one Open can replace the collection. */
+let opening = false;
+
+/**
+ * Replaces the session collection with a collection file, after confirming when there's work to lose.
+ * Only one Open runs at a time, so a slow Open can't replace a collection opened after it.
+ */
 export async function openCollection(context: IActionContext, uri?: unknown): Promise<void> {
-    if (ext.invocationCollection.list().length || ext.invocationEditorManager.size) {
-        await context.ui.showWarningMessage(
-            localize('azureInvoke.replaceCollection', 'Opening a collection replaces the current session collection and closes its request tabs. Unsaved edits and invocations not exported to a collection file will be lost.'),
-            { modal: true, stepName: 'confirmOpenInvocationCollection' },
-            { title: localize('azureInvoke.openCollectionConfirm', 'Open Collection') },
-        );
+    if (opening) {
+        context.telemetry.properties.alreadyOpening = 'true';
+        void vscode.window.showWarningMessage(localize('azureInvoke.collectionAlreadyOpening', 'A collection is already being opened.'));
+        return;
     }
 
-    const collection = await openCollectionFile(context, uri instanceof vscode.Uri ? uri : undefined);
+    opening = true;
+    try {
+        if (ext.invocationCollection.list().length || ext.invocationEditorManager.size) {
+            await context.ui.showWarningMessage(
+                localize('azureInvoke.replaceCollection', 'Opening a collection replaces the current session collection and closes its request tabs. Unsaved edits and invocations not exported to a collection file will be lost.'),
+                { modal: true, stepName: 'confirmOpenInvocationCollection' },
+                { title: localize('azureInvoke.openCollectionConfirm', 'Open Collection') },
+            );
+        }
 
-    ext.invocationEditorManager.closeAll();
-    ext.chainInvocationRunner.clear();
-    ext.invocationCollection.replaceAll(collection);
+        const collection = await openCollectionFile(context, uri instanceof vscode.Uri ? uri : undefined);
+
+        ext.invocationEditorManager.closeAll();
+        ext.chainInvocationRunner.clear();
+        ext.invocationCollection.replaceAll(collection);
+    } finally {
+        opening = false;
+    }
 }
 
 /** Reads and validates the selected file without modifying the current session. */
