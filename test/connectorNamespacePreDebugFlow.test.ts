@@ -566,13 +566,11 @@ def tick(timer: func.TimerRequest) -> None:
 def work(msg: func.QueueMessage) -> None:
     pass
 `);
+        // Ordinary calls that only look like connector registrations.
         for (const lookup of [
-            // Ordinary calls that only look like connector registrations.
             "connectors.database.lookup('primary');",
             "connectors.database.lookup('primary', readOptions());",
             "connectors.database.lookup('primary',);",
-            // Mentions that are not code.
-            "// app.connectorTrigger('OnItem', createOptions());\nconsole.log('Add a connectorTrigger from @azure/functions-extensions-connectors');",
         ]) {
             await fs.promises.writeFile(path.join(projectPath, 'lookup.ts'), lookup);
             const harness = await createHarness();
@@ -598,6 +596,8 @@ def work(msg: func.QueueMessage) -> None:
             "import { connectors } from '@azure/functions-extensions-connectors';\nconnectors.sharepoint.onChangedItems(`OnItem`, createOptions());"],
         ['a generic trigger', 'function_app.py', '@app.generic_trigger(arg_name="item", type="connectorTrigger")\ndef on_item(item):\n    pass\n'],
         ['the name of the Python function', 'function_app.py', '@app.connector_trigger(arg_name="item")\ndef on_item(item):\n    pass\n'],
+        ['a file whose strings are misread', 'OnItem.cs',
+            'var folder = @"C:\\data\\"; [Function(nameof(OnItem))] public void OnItem([ConnectorTrigger] string payload) {} var name = "x";'],
         ['a C# nameof', 'OnItem.cs', '[Function(nameof(OnItem))] public void OnItem([ConnectorTrigger] string payload) {}'],
     ];
     for (const [description, fileName, content] of unrecognizedTriggers) {

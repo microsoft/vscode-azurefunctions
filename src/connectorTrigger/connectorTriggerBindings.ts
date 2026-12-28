@@ -16,10 +16,9 @@ const functionJsonGlob = '*/function.json';
 const connectorSourceGlob = '**/*.{cs,py,js,ts}';
 const connectorCallPattern = /\b(?:(?:app\.)?connectorTrigger(?:<[^()\r\n]+>)?|connectors(?:\.[A-Za-z_$][\w$]*){2})\s*\(\s*["']([^"']+)["']\s*,\s*/gid;
 const structuralTokenPattern = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|[{}()[\],]/g;
-// Signs that code uses Connector Triggers, whatever the name and options look like. `connectors.x.y(...)` alone could be
-// any library, so it only counts when the file imports the Functions package.
-const connectorTriggerCodePattern = /\bconnector_?trigger(?:Attribute)?\b/i;
-const connectorTriggerStringPattern = /["'`](?:connectorTrigger|@azure\/functions-extensions-connectors)["'`]/i;
+// Loose on purpose: when part of the project can't be checked, a mention anywhere in a file counts, even in a comment.
+// `connectors.x.y(...)` alone could be any library, so the Functions package is matched instead.
+const connectorMentionPattern = /connector_?trigger|@azure\/functions-extensions-connectors/i;
 const pythonTokenPattern = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[^\r\n]*/g;
 
 export interface ConnectorTriggerBindingCandidate {
@@ -57,7 +56,7 @@ export async function findConnectorTriggerRegistrations(
 
 /**
  * Checks for Connector Triggers of any delivery mode, and for webhook ones, reading each file once.
- * If a part of the project can't be checked, any sign of Connector Triggers in the rest counts.
+ * If part of the project can't be checked, any mention of Connector Triggers in the rest counts.
  * @param onScanError Called when files can't be searched, or a source file can't be read or parsed. That part is then skipped.
  */
 export async function detectConnectorTriggers(
@@ -66,26 +65,21 @@ export async function detectConnectorTriggers(
 ): Promise<{ any: boolean; webhook: boolean }> {
     let webhook = false;
     let incomplete = false;
-    let hasSign = false;
+    let mentioned = false;
     const registrations = await findRegistrations(projectPath, data => {
         webhook ||= hasWebhookConnectorBinding(data);
         return getConnectorTriggerRegistrationCountFromFunctionJson(data);
     }, (content, extension) => {
-        // A file that can't be parsed is searched as is, including its comments and strings.
-        let source: SourceViews = { text: content, structure: content };
-        try {
-            source = getSourceViews(content, extension);
-        } finally {
-            hasSign ||= connectorTriggerCodePattern.test(source.structure) || connectorTriggerStringPattern.test(source.text);
-        }
-        const triggers = getConnectorTriggerDeliveries(source);
+        // Comes first because checking the triggers throws when the file can't be parsed.
+        mentioned ||= connectorMentionPattern.test(content);
+        const triggers = getConnectorTriggerDeliveries(content, extension);
         webhook ||= triggers.some(trigger => trigger.webhook);
         return triggers.map(trigger => trigger.functionName);
     }, error => {
         incomplete = true;
         onScanError(error);
     });
-    return { any: registrations.length > 0 || (incomplete && hasSign), webhook };
+    return { any: registrations.length > 0 || (incomplete && mentioned), webhook };
 }
 
 function hasWebhookConnectorBinding(data: unknown): boolean {
@@ -95,10 +89,11 @@ function hasWebhookConnectorBinding(data: unknown): boolean {
 }
 
 export function getWebhookConnectorRegistrations(content: string, extension: string): string[] {
-    return getConnectorTriggerDeliveries(getSourceViews(content, extension)).filter(trigger => trigger.webhook).map(trigger => trigger.functionName);
+    return getConnectorTriggerDeliveries(content, extension).filter(trigger => trigger.webhook).map(trigger => trigger.functionName);
 }
 
-function getConnectorTriggerDeliveries(source: SourceViews): { functionName: string; webhook: boolean }[] {
+function getConnectorTriggerDeliveries(content: string, extension: string): { functionName: string; webhook: boolean }[] {
+    const source = getSourceViews(content, extension);
     return [
         ...getAttributedConnectorBlocks(source).map(({ functionName, options }) => ({
             functionName,
