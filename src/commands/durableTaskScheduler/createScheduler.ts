@@ -3,8 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type ResourceManagementClient } from '@azure/arm-resources';
-import { type AzExtClientContext, createAzureClient, type ILocationWizardContext, type IResourceGroupWizardContext, LocationListStep, parseClientContext, ResourceGroupCreateStep, ResourceGroupListStep, VerifyProvidersStep } from "@microsoft/vscode-azext-azureutils";
+import { type ILocationWizardContext, type IResourceGroupWizardContext, LocationListStep, ResourceGroupCreateStep, ResourceGroupListStep, VerifyProvidersStep } from "@microsoft/vscode-azext-azureutils";
 import { AzureWizard, AzureWizardExecuteStepWithActivityOutput, AzureWizardPromptStep, createSubscriptionContext, type ExecuteActivityContext, type ExecuteActivityOutput, type IActionContext, type IAzureQuickPickItem, type ISubscriptionActionContext, subscriptionExperience } from "@microsoft/vscode-azext-utils";
 import { type AzureSubscription } from "@microsoft/vscode-azureresources-api";
 import { type Progress } from "vscode";
@@ -86,22 +85,6 @@ class SchedulerCreationStep extends AzureWizardExecuteStepWithActivityOutput<ICr
     }
 }
 
-export async function createResourcesClient(context: AzExtClientContext): Promise<ResourceManagementClient> {
-    if (parseClientContext(context).isCustomCloud) {
-        return <ResourceManagementClient><unknown>createAzureClient(context, (await import('@azure/arm-resources-profile-2020-09-01-hybrid')).ResourceManagementClient);
-    } else {
-        return createAzureClient(context, (await import('@azure/arm-resources')).ResourceManagementClient);
-    }
-}
-
-export async function isDtsProviderRegistered(context: AzExtClientContext): Promise<boolean> {
-    const resourcesClient = await createResourcesClient(context);
-
-    const provider = await resourcesClient.providers.get(DurableTaskProvider);
-
-    return provider.registrationState?.toLocaleLowerCase() === "registered";
-}
-
 export function createSchedulerCommandFactory(dataBranchProvider: DurableTaskSchedulerDataBranchProvider, schedulerClient: DurableTaskSchedulerClient) {
     return async (actionContext: IActionContext, node?: { subscription: AzureSubscription }): Promise<void> => {
         const subscription = node?.subscription ?? await subscriptionExperience(actionContext, ext.rgApiV2.resources.azureResourceTreeDataProvider);
@@ -114,16 +97,6 @@ export function createSchedulerCommandFactory(dataBranchProvider: DurableTaskSch
             ...createSubscriptionContext(subscription),
             ...await createActivityContext({ withChildren: true }),
         };
-
-        if (!await isDtsProviderRegistered(wizardContext)) {
-            await actionContext.ui.showWarningMessage(
-                localize('dtsProviderNotRegistered', 'The Durable Task Scheduler provider ({0}) is not registered for the subscription ({1}).', DurableTaskProvider, subscription.subscriptionId),
-                {
-                    learnMoreLink: 'https://aka.ms/dts-preview-info'
-                });
-
-            return;
-        }
 
         const promptSteps: AzureWizardPromptStep<ICreateSchedulerContext>[] = [
             new SchedulerNamingStep(),
