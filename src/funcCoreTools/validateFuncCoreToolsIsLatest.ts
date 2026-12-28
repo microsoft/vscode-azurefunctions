@@ -4,9 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { callWithTelemetryAndErrorHandling, DialogResponses, maskUserInfo, parseError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { getSafeExecPath } from '@microsoft/vscode-processutils';
 import * as semver from 'semver';
 import type * as vscode from 'vscode';
 import { PackageManager } from '../constants';
+import { ext } from '../extensionVariables';
 import { tryParseFuncVersion, type FuncVersion } from '../FuncVersion';
 import { localize } from '../localize';
 import { nonNullProp } from '../utils/nonNull';
@@ -14,7 +16,7 @@ import { openUrl } from '../utils/openUrl';
 import { requestUtils } from '../utils/requestUtils';
 import { getWorkspaceSetting, updateGlobalSetting } from '../vsCodeConfig/settings';
 import { getBrewPackageName } from './getBrewPackageName';
-import { validateNoFuncCliSetting } from './getFuncCliPath';
+import { hasFuncCliSetting } from './getFuncCliPath';
 import { getFuncPackageManagers } from './getFuncPackageManagers';
 import { getLocalFuncCoreToolsVersion } from './getLocalFuncCoreToolsVersion';
 import { getNpmDistTag } from "./getNpmDistTag";
@@ -33,7 +35,10 @@ export async function validateFuncCoreToolsIsLatest(): Promise<void> {
         const showCoreToolsWarning: boolean = !!getWorkspaceSetting<boolean>(showCoreToolsWarningKey);
 
         if (showCoreToolsWarning || showMultiCoreToolsWarning) {
-            validateNoFuncCliSetting();
+            if (hasFuncCliSetting()) {
+                context.telemetry.properties.versionCheckSkipped = 'customCliPath';
+                return;
+            }
 
             const packageManagers: PackageManager[] = await getFuncPackageManagers(true /* isFuncInstalled */);
             let packageManager: PackageManager;
@@ -59,6 +64,19 @@ export async function validateFuncCoreToolsIsLatest(): Promise<void> {
             }
 
             if (showCoreToolsWarning) {
+                // The Windows package inventory can report Core Tools even when func isn't on PATH.
+                if (process.platform === 'win32') {
+                    try {
+                        getSafeExecPath(ext.defaultFuncCliPath);
+                    } catch (error) {
+                        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                            throw error;
+                        }
+                        context.telemetry.properties.versionCheckSkipped = 'executableNotFound';
+                        return;
+                    }
+                }
+
                 const localVersion: string | null = await getLocalFuncCoreToolsVersion(context, undefined);
                 if (!localVersion) {
                     return;

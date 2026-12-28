@@ -5,7 +5,10 @@
 
 import { createTestActionContext, initializeWorkflowTelemetry, registerOnActionStartHandler, registerTelemetryHandler, UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
+import { randomUUID } from 'crypto';
+import { ext } from '../src/extensionVariables';
 import { validateFuncCoreToolsInstalled } from '../src/funcCoreTools/validateFuncCoreToolsInstalled';
+import { validateFuncCoreToolsIsLatest } from '../src/funcCoreTools/validateFuncCoreToolsIsLatest';
 import { validateGoInstalled } from '../src/funcCoreTools/validateGoInstalled';
 import { cpUtils } from '../src/utils/cpUtils';
 import { runWithFuncSetting } from './runWithSetting';
@@ -18,6 +21,84 @@ suite('Workflow prerequisite telemetry', () => {
     setup(() => {
         originalExecute = cpUtils.executeCommand;
         originalTryExecute = cpUtils.tryExecuteCommand;
+    });
+
+    suite('Background Core Tools version check', () => {
+        let originalExecute: typeof cpUtils.executeCommand;
+        let originalCliPath: string;
+
+        setup(() => {
+            originalExecute = cpUtils.executeCommand;
+            originalCliPath = ext.defaultFuncCliPath;
+        });
+
+        teardown(() => {
+            cpUtils.executeCommand = originalExecute;
+            ext.defaultFuncCliPath = originalCliPath;
+        });
+
+        async function runCheck(cliSetting?: string): Promise<IActionContext['telemetry']['properties']> {
+            const checks: IActionContext[] = [];
+            const telemetry = registerTelemetryHandler(context => {
+                if (context.callbackId === 'azureFunctions.validateFuncCoreToolsIsLatest') {
+                    checks.push(context);
+                }
+            });
+            try {
+                await runWithFuncSetting('funcCliPath', cliSetting, async () =>
+                    runWithFuncSetting('showCoreToolsWarning', true, validateFuncCoreToolsIsLatest));
+            } finally {
+                telemetry.dispose();
+            }
+            assert.strictEqual(checks.length, 1);
+            return checks[0].telemetry.properties;
+        }
+
+        test('skips an explicitly configured CLI without probing package managers', async () => {
+            let probes = 0;
+            cpUtils.executeCommand = async () => {
+                probes++;
+                throw new Error('Unexpected package manager probe');
+            };
+
+            const properties = await runCheck('node_modules/.bin/func');
+
+            assert.strictEqual(probes, 0);
+            assert.notStrictEqual(properties.result, 'Failed');
+            assert.strictEqual(properties.versionCheckSkipped, 'customCliPath');
+        });
+
+        if (process.platform === 'win32') {
+            test('skips when npm reports an installation but the default CLI cannot be resolved', async () => {
+                ext.defaultFuncCliPath = `missing-func-${randomUUID()}`;
+                cpUtils.executeCommand = async (...args) => args[2] === 'npm' ? '' : originalExecute(...args);
+
+                const properties = await runCheck();
+
+                assert.notStrictEqual(properties.result, 'Failed');
+                assert.strictEqual(properties.versionCheckSkipped, 'executableNotFound');
+            });
+        }
+
+        test('still records a failure when the resolved CLI fails its version probe', async () => {
+            ext.defaultFuncCliPath = process.execPath;
+            let versionProbes = 0;
+            cpUtils.executeCommand = async (_channel, _cwd, command) => {
+                if (command === 'npm') {
+                    return '';
+                }
+                if (command === ext.defaultFuncCliPath) {
+                    versionProbes++;
+                }
+                throw new Error('Test command failed');
+            };
+
+            const properties = await runCheck();
+
+            assert.strictEqual(versionProbes, 1);
+            assert.strictEqual(properties.result, 'Failed');
+            assert.strictEqual(properties.versionCheckSkipped, undefined);
+        });
     });
 
     teardown(() => {
