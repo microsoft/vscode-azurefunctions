@@ -112,19 +112,179 @@ function getHookEntryPatterns(name: string): RegExp[] {
     ];
 }
 
-function removeHookEntries(content: string, names: Iterable<string>): string {
-    let result = content;
-    for (const name of names) {
-        for (const pattern of getHookEntryPatterns(escapeRegExp(name))) {
-            result = result.replace(pattern, '');
+/**
+ * PowerShell statement appending exactly one flat hashtable: $triggers += @{ functionName = 'Name'; ... }.
+ * Excluding braces from the body rejects compound lines such as `@{...}, @{...}` or `@{...}; if (...) {...}`.
+ */
+function getPowerShellAppendPattern(name: string): RegExp {
+    return new RegExp(`^[ \\t]*\\$\\w+[ \\t]*\\+=[ \\t]*@\\{[ \\t]*functionName[ \\t]*=[ \\t]*'${name}'[^{}\\r\\n]*\\}[ \\t]*(?:\\r?\\n|$)`, 'gm');
+}
+
+/**
+ * Unindented helper call such as `create_trigger 'Name' 'operation'`, excluding lines continued from the
+ * previous line. The trailing line break is captured so removed Bash calls can be replaced with a no-op.
+ */
+function getHelperCallPattern(name: string): RegExp {
+    return new RegExp(`(?<![\\\\\`|&][ \\t]*\\r?\\n)^[A-Za-z_][\\w-]*[ \\t]+(?:"${name}"|'${name}')(?:[ \\t]+(?:"[^"\\r\\n]*"|'[^'\\r\\n]*'))*[ \\t]*(\\r?\\n|$)`, 'gm');
+}
+
+/** Removes removed names from single-line PowerShell string arrays such as @('Name', 'Other'). */
+function removePowerShellListItems(content: string, names: ReadonlySet<string>): string {
+    return content.replace(/@\([ \t]*'[\w$]+'(?:[ \t]*,[ \t]*'[\w$]+')*[ \t]*\)/g, list => {
+        const items = [...list.matchAll(/'([\w$]+)'/g)].map(match => match[1]);
+        const remaining = items.filter(item => !names.has(item));
+        return remaining.length === items.length ? list : `@(${remaining.map(item => `'${item}'`).join(', ')})`;
+    });
+}
+
+/** Index just past the Bash double-quoted string opening at `start`, or undefined when its end is not provable. */
+function scanShellDoubleQuoted(text: string, start: number): number | undefined {
+    let index = start + 1;
+    while (index < text.length) {
+        const char = text[index];
+        if (char === '"') {
+            return index + 1;
+        } else if (char === '\\') {
+            index += 2;
+        } else if (char === '`') {
+            return undefined;
+        } else if (char === '$' && text[index + 1] === '(') {
+            const end = scanShellCommandSubstitution(text, index + 2);
+            if (end === undefined) {
+                return undefined;
+            }
+            index = end;
+        } else if (char === '$' && text[index + 1] === '{') {
+            const close = text.indexOf('}', index + 2);
+            if (close < 0 || /["'`]/.test(text.slice(index + 2, close))) {
+                return undefined;
+            }
+            index = close + 1;
+        } else {
+            index++;
         }
     }
+    return undefined;
+}
+
+/** Index just past the `)` closing a Bash command substitution whose body starts at `start`. */
+function scanShellCommandSubstitution(text: string, start: number): number | undefined {
+    let depth = 1;
+    let index = start;
+    while (index < text.length) {
+        const char = text[index];
+        if (char === '\\') {
+            index += 2;
+        } else if (char === "'") {
+            const close = text.indexOf("'", index + 1);
+            if (close < 0) {
+                return undefined;
+            }
+            index = close + 1;
+        } else if (char === '"') {
+            const end = scanShellDoubleQuoted(text, index);
+            if (end === undefined) {
+                return undefined;
+            }
+            index = end;
+        } else if (char === '`' || char === '#') {
+            return undefined;
+        } else {
+            if (char === '(') {
+                depth++;
+            } else if (char === ')' && --depth === 0) {
+                return index + 1;
+            }
+            index++;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Splits the contents of a single-line Bash array into elements, each a bare function name or one complete
+ * `"Name|operation|parameters"` string. Returns undefined for any other element or unprovable quoting.
+ */
+function parseShellArrayElements(inner: string): { text: string; name: string }[] | undefined {
+    const elements: { text: string; name: string }[] = [];
+    const bareName = /[A-Za-z_]\w*/y;
+    let index = 0;
+    for (;;) {
+        while (inner[index] === ' ' || inner[index] === '\t') {
+            index++;
+        }
+        if (index >= inner.length) {
+            return elements;
+        }
+        const start = index;
+        let name: string | undefined;
+        if (inner[index] === '"') {
+            const end = scanShellDoubleQuoted(inner, index);
+            if (end === undefined) {
+                return undefined;
+            }
+            name = /^"([A-Za-z_]\w*)\|/.exec(inner.slice(start, end))?.[1];
+            index = end;
+        } else {
+            bareName.lastIndex = index;
+            name = bareName.exec(inner)?.[0];
+            index += name?.length ?? 0;
+        }
+        if (!name || (index < inner.length && inner[index] !== ' ' && inner[index] !== '\t')) {
+            return undefined;
+        }
+        elements.push({ text: inner.slice(start, index), name });
+    }
+}
+
+const shellListPattern = /^([ \t]*)(\w+)(\+?=)\(([^\r\n]*)\)([ \t]*)$/gm;
+
+/**
+ * Removes removed names from single-line Bash arrays: bare names such as `optional=(Name Other)` and
+ * trigger entries such as `triggers+=("Name|operation|parameters" ...)`. Arrays containing any other
+ * element are left unchanged. Emptied arrays stay valid Bash.
+ */
+function removeShellListItems(content: string, names: ReadonlySet<string>): string {
+    return content.replace(shellListPattern, (line, indent: string, variable: string, operator: string, inner: string, trailing: string) => {
+        const elements = parseShellArrayElements(inner);
+        const remaining = elements?.filter(element => !names.has(element.name));
+        if (!elements || !remaining || remaining.length === elements.length) {
+            return line;
+        }
+        return `${indent}${variable}${operator}(${remaining.map(element => element.text).join(' ')})${trailing}`;
+    });
+}
+
+function removeHookEntries(content: string, extension: string, names: Iterable<string>): string {
+    const nameSet = new Set(names);
+    const isBash = extension.toLowerCase() === '.sh';
+    const isPowerShell = extension.toLowerCase() === '.ps1';
+    let result = content;
+    for (const name of nameSet) {
+        const escaped = escapeRegExp(name);
+        for (const pattern of [...getHookEntryPatterns(escaped), getPowerShellAppendPattern(escaped)]) {
+            result = result.replace(pattern, '');
+        }
+        if (isBash || isPowerShell) {
+            // A removed Bash call may be the only command of a conditional or loop body, which must not be empty.
+            result = result.replace(getHelperCallPattern(escaped), (_call, lineEnd: string) => isBash ? `:${lineEnd}` : '');
+        }
+    }
+    result = removeShellListItems(removePowerShellListItems(result, nameSet), nameSet);
     // A removed final PowerShell array element leaves the previous element's separator before `)`.
     return result === content ? content : result.replace(/,([ \t]*\r?\n[ \t]*\))/g, '$1');
 }
 
 function countHookEntries(content: string): number {
-    return getHookEntryPatterns('[A-Za-z_]\\w*').reduce((count, pattern) => count + (content.match(pattern)?.length ?? 0), 0);
+    const anyName = '[A-Za-z_]\\w*';
+    const lineEntries = [...getHookEntryPatterns(anyName), getPowerShellAppendPattern(anyName)]
+        .reduce((count, pattern) => count + (content.match(pattern)?.length ?? 0), 0);
+    let inlineEntries = 0;
+    for (const [, , , , inner] of content.matchAll(shellListPattern)) {
+        // Bare names can occur in auxiliary arrays that do not register triggers.
+        inlineEntries += parseShellArrayElements(inner)?.filter(element => element.text.startsWith('"')).length ?? 0;
+    }
+    return lineEntries + inlineEntries;
 }
 
 /**
@@ -138,8 +298,8 @@ export async function getPrunableConnectorSampleHookNames(projectPath: string, n
     let changed = true;
     while (changed && prunable.size) {
         changed = false;
-        for (const content of hooks.values()) {
-            const result = removeHookEntries(content, prunable);
+        for (const [file, content] of hooks) {
+            const result = removeHookEntries(content, path.extname(file), prunable);
             const emptied = countHookEntries(content) > 0 && countHookEntries(result) === 0;
             for (const name of [...prunable]) {
                 const reference = new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`);
@@ -159,7 +319,7 @@ export async function pruneConnectorSampleHookEntries(projectPath: string, remov
         return;
     }
     for (const [file, content] of await readHookScripts(projectPath)) {
-        const result = removeHookEntries(content, removedNames);
+        const result = removeHookEntries(content, path.extname(file), removedNames);
         if (result !== content) {
             await AzExtFsExtra.writeFile(file, result);
         }
