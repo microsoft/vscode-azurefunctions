@@ -19,6 +19,7 @@ import { getWorkspaceSetting } from '../../vsCodeConfig/settings';
 import { ConnectorTriggerPickerController, type ConnectorTriggerPickerLaunchOptions } from '../createNewProject/connectorTriggerPicker/ConnectorTriggerPickerController';
 import { FunctionsTemplateGalleryController } from '../createNewProject/FunctionsTemplateGalleryController';
 import { FunctionSubWizard } from './FunctionSubWizard';
+import { getFunctionTemplateDetail } from './getFunctionTemplateDetail';
 import { type IFunctionWizardContext } from './IFunctionWizardContext';
 import { JobsListStep } from './JobsListStep';
 import { DurableStorageTypeListStep } from './durableSteps/DurableStorageTypePromptStep';
@@ -163,7 +164,12 @@ export class FunctionListStep extends AzureWizardPromptStep<IFunctionWizardConte
         const picks: IAzureQuickPickItem<FunctionTemplateBase | TemplatePromptResult>[] = templates
             .filter((t) => !(doesTemplateRequireExistingStorageSetup(t.id, language) && !context.hasDurableStorage))
             .sort((a, b) => sortTemplates(a, b))
-            .map(t => { return { label: t.name, data: t, group: t.templateFilter ?? 'All' }; });
+            .map(t => ({
+                label: t.name,
+                detail: getFunctionTemplateDetail(t.id),
+                data: t,
+                group: t.templateFilter ?? 'All'
+            }));
 
         if (this._isProjectWizard && !context.containerizedProject && !this._options.templateId &&
             (isPythonV2Plus(language, languageModel) ||
