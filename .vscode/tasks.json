@@ -21,22 +21,48 @@
             "isBackground": true,
         },
         {
+            // `build:check` checks two projects, so each one needs its own watcher.
             "label": "Watch: Check Types",
+            "dependsOn": [
+                "Watch: Check Types (Extension)",
+                "Watch: Check Types (Webviews)",
+            ],
+            "dependsOrder": "parallel",
+            "problemMatcher": [],
+            "group": {
+                "kind": "build",
+                "isDefault": true,
+            },
+        },
+        {
+            "label": "Watch: Check Types (Extension)",
             "type": "shell",
-            "command": "npm",
+            "command": "npx",
             "args": [
-                "run",
-                "build:check",
-                "--",
+                "tsgo",
+                "--noEmit",
                 "--watch",
             ],
             "problemMatcher": "$tsc-watch",
             "presentation": {
                 "revealProblems": "onProblem",
             },
-            "group": {
-                "kind": "build",
-                "isDefault": true,
+            "isBackground": true,
+        },
+        {
+            "label": "Watch: Check Types (Webviews)",
+            "type": "shell",
+            "command": "npx",
+            "args": [
+                "tsgo",
+                "--noEmit",
+                "-p",
+                "src/webviews/azureInvoke/views",
+                "--watch",
+            ],
+            "problemMatcher": "$tsc-watch",
+            "presentation": {
+                "revealProblems": "onProblem",
             },
             "isBackground": true,
         },

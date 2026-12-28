@@ -34,7 +34,9 @@ import { encryptLocalSettings } from './appSettings/localSettings/encryptLocalSe
 import { setAzureWebJobsStorage } from './appSettings/localSettings/setAzureWebJobsStorage';
 import { toggleSlotSetting } from './appSettings/toggleSlotSetting';
 import { uploadAppSettings } from './appSettings/uploadAppSettings';
+import { addInvocation } from './azureInvoke/addInvocation';
 import { openCollection } from './azureInvoke/openCollection';
+import { openInvocation } from './azureInvoke/openInvocation';
 import { saveCollection } from './azureInvoke/saveCollection';
 import { browseWebsite } from './browseWebsite';
 import { configureDeploymentSource } from './configureDeploymentSource';
@@ -244,6 +246,8 @@ export function registerCommands(
     registerCommandWithTreeNodeUnwrapping('azureFunctions.durableTaskScheduler.getEmulators', async (_: IActionContext): Promise<DurableTaskSchedulerEmulator[]> => await services.dts.emulatorClient.getEmulators());
 
     // azure invoke
+    registerCommand('azureFunctions.azureInvoke.add', addInvocation);
+    registerCommand('azureFunctions.azureInvoke.open', openInvocation);
     registerCommand('azureFunctions.azureInvoke.openCollection', openCollection);
     registerCommand('azureFunctions.azureInvoke.saveCollection', saveCollection);
 }

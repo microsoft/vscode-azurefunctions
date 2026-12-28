@@ -35,6 +35,11 @@ export class InvocationItem implements TreeElementBase {
             tooltip: statusLines.join('\n'),
             // Without this, VS Code reads a string tooltip as the row label and drops the name.
             accessibilityInformation: { label: [this.name, trigger, ...statusLines].join(', ') },
+            command: {
+                command: 'azureFunctions.azureInvoke.open',
+                title: localize('azureInvoke.openInvocation', 'Open Invocation'),
+                arguments: [this],
+            },
         };
     }
 

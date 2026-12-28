@@ -55,6 +55,7 @@ import { DurableTaskSchedulerWorkspaceResourceProvider } from './tree/durableTas
 import { registerContentProvider } from './utils/textUtils';
 import { verifyVSCodeConfigOnActivate } from './vsCodeConfig/verifyVSCodeConfigOnActivate';
 import { type AzureFunctionsExtensionApi } from './vscode-azurefunctions.api';
+import { InvocationEditorManager } from './webviews/azureInvoke/extension/InvocationEditorManager';
 import { listLocalFunctions } from './workspace/listLocalFunctions';
 import { listLocalProjects } from './workspace/listLocalProjects';
 
@@ -102,8 +103,10 @@ export async function activateInternal(context: vscode.ExtensionContext, perfSta
         // Azure Invoke
         ext.invocationCollection = new InvocationCollection();
         ext.chainInvocationRunner = new ChainInvocationRunner(ext.invocationCollection);
+        ext.invocationEditorManager = new InvocationEditorManager(context, ext.invocationCollection);
         const azureInvokeTreeDataProvider = new AzureInvokeTreeDataProvider(ext.invocationCollection, ext.chainInvocationRunner);
         context.subscriptions.push(
+            ext.invocationEditorManager,
             azureInvokeTreeDataProvider,
             ext.chainInvocationRunner,
             ext.invocationCollection,

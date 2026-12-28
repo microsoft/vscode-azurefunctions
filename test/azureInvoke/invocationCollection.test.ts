@@ -13,11 +13,12 @@ import { parseInvocationCollection, serializeInvocationCollection } from '../../
 import { findCollectionExportCredential } from '../../src/azureInvoke/findCollectionExportCredential';
 import { InvocationRunState, type InvocationRunStatus } from '../../src/azureInvoke/invocationRunner/InvocationRunStatus';
 import { currentCollectionVersion } from '../../src/azureInvoke/models/collectionSchema';
-import { openCollectionFile } from '../../src/commands/azureInvoke/openCollection';
+import { openCollection, openCollectionFile } from '../../src/commands/azureInvoke/openCollection';
 import { saveCollectionFile } from '../../src/commands/azureInvoke/saveCollection';
+import { ext } from '../../src/extensionVariables';
 import { InvocationGroupItem } from '../../src/tree/azureInvoke/InvocationGroupItem';
 import { InvocationItem } from '../../src/tree/azureInvoke/InvocationItem';
-import { accountChain, createInvoke, getTreeItem, invocation, request, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
+import { accountChain, createInvoke, createInvokeWithEditors, getTreeItem, invocation, request, testServer, useInvokeTestServer } from './azureInvokeTestUtils';
 import { invokeErrorPatterns } from './invokeTestExpectations';
 
 // Match versioned inputs, including optional trigger suffixes, but not .expected.json files.
@@ -36,6 +37,42 @@ suite('Azure Invoke collection and tree', () => {
     useInvokeTestServer();
 
     // ---- Session state and tree display ----
+
+    test('saves named snapshots without adding drafts or exposing request data in command arguments', () => {
+        const invoke = createInvoke();
+        try {
+            assert.deepStrictEqual(invoke.collection.list(), []);
+            const first = invoke.collection.createDraft();
+            const second = invoke.collection.createDraft();
+            assert.deepStrictEqual(invoke.collection.list(), []);
+            const saved = { ...first, name: 'My endpoint', request: request({ headers: [{ name: 'x-functions-key', value: 'example-key' }] }) };
+            invoke.collection.save(saved);
+            const item = getTreeItem(invoke, first.id);
+            assert.strictEqual(item.label, saved.name);
+            assert.strictEqual(item.command?.command, 'azureFunctions.azureInvoke.open');
+            const [node] = item.command?.arguments ?? [];
+            assert.ok(node instanceof InvocationItem);
+            assert.strictEqual(node.id, first.id);
+            assert.ok(!JSON.stringify(item.command?.arguments).includes('example-key'));
+            assert.deepStrictEqual(invoke.provider.getChildren(node), []);
+            saved.request.headers[0].value = 'unsaved edit';
+            assert.strictEqual(invoke.collection.get(first.id)?.request.headers[0].value, 'example-key');
+            const reopened = invoke.collection.get(first.id);
+            assert.ok(reopened);
+            reopened.request.headers[0].value = 'another unsaved edit';
+            assert.strictEqual(invoke.collection.get(first.id)?.request.headers[0].value, 'example-key');
+            invoke.collection.save({ ...reopened, name: 'Renamed endpoint' });
+            assert.strictEqual(invoke.collection.list().length, 1);
+            assert.strictEqual(invoke.collection.list()[0].name, 'Renamed endpoint');
+            assert.notStrictEqual(first.id, second.id);
+        } finally {
+            invoke.dispose();
+        }
+        assert.deepStrictEqual(invoke.collection.list(), []);
+        const nextSession = createInvoke();
+        assert.deepStrictEqual(nextSession.collection.list(), []);
+        nextSession.dispose();
+    });
 
     test('shows trigger types with last-run times and status icons instead of response descriptions', () => {
         const lastRun = new Date();
@@ -251,6 +288,55 @@ suite('Azure Invoke collection and tree', () => {
             assert.deepStrictEqual(invoke.collection.list(), [saved]);
         } finally {
             invoke.dispose();
+        }
+    });
+
+    test('allows one Open Collection at a time and clears the guard after a cancel', async () => {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'azfunc-invoke-'));
+        const first = vscode.Uri.file(path.join(directory, 'first.json'));
+        const second = vscode.Uri.file(path.join(directory, 'second.json'));
+        const invoke = await createInvokeWithEditors();
+        const original = { collection: ext.invocationCollection, chainRunner: ext.chainInvocationRunner, editorManager: ext.invocationEditorManager };
+        ext.invocationCollection = invoke.collection;
+        ext.chainInvocationRunner = invoke.chainRunner;
+        ext.invocationEditorManager = invoke.editorManager;
+        const current = { ...invocation(), id: 'current', name: 'Current' };
+        const fromFirst = { ...invocation(), id: 'first', name: 'First' };
+        const fromSecond = { ...invocation(), id: 'second', name: 'Second' };
+        try {
+            await fs.writeFile(first.fsPath, serializeInvocationCollection([fromFirst]));
+            await fs.writeFile(second.fsPath, serializeInvocationCollection([fromSecond]));
+            invoke.collection.save(current);
+
+            // A second Open while the first waits on its confirmation neither prompts nor replaces anything.
+            let confirmFirst!: () => void;
+            const firstContext = await createTestActionContext();
+            firstContext.ui.showWarningMessage = () => new Promise<vscode.MessageItem>(resolve => confirmFirst = () => resolve({ title: 'Open Collection' }));
+            const firstOpen = openCollection(firstContext, first);
+            const secondContext = await createTestActionContext();
+            let secondPrompted = false;
+            secondContext.ui.showWarningMessage = async () => { secondPrompted = true; throw new UserCancelledError(); };
+            await openCollection(secondContext, second);
+            assert.strictEqual(secondPrompted, false);
+            assert.deepStrictEqual(invoke.collection.list(), [current]);
+            confirmFirst();
+            await firstOpen;
+            assert.deepStrictEqual(invoke.collection.list(), [fromFirst]);
+
+            // A cancelled Open doesn't leave Open blocked.
+            const cancelledContext = await createTestActionContext();
+            cancelledContext.ui.showWarningMessage = async () => { throw new UserCancelledError(); };
+            await assert.rejects(openCollection(cancelledContext, second), isUserCancelledError);
+            const confirmedContext = await createTestActionContext();
+            confirmedContext.ui.showWarningMessage = async () => ({ title: 'Open Collection' });
+            await openCollection(confirmedContext, second);
+            assert.deepStrictEqual(invoke.collection.list(), [fromSecond]);
+        } finally {
+            ext.invocationCollection = original.collection;
+            ext.chainInvocationRunner = original.chainRunner;
+            ext.invocationEditorManager = original.editorManager;
+            invoke.dispose();
+            await fs.remove(directory);
         }
     });
 
