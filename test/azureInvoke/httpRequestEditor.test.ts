@@ -148,6 +148,44 @@ suite('Azure Invoke request editor', () => {
         }
     });
 
+    test('keeps line breaks in query and header rows until that field is edited', async () => {
+        const extensionContext = (await getTestApi()).extensionVariables.getContext();
+        assert.ok(extensionContext);
+        const invoke = createInvoke();
+        const query = [{ name: 'tag', value: 'first\nsecond' }, { name: 'multi\r\nline', value: 'x' }];
+        const headers = [{ name: 'x-note', value: 'one\r\ntwo' }];
+        const saved = { id: 'line-breaks', name: 'Line breaks', request: request({ query, headers }) };
+        invoke.collection.save(saved);
+        const editor = new InvocationEditor(extensionContext, saved, true, updated => invoke.collection.save(updated));
+        try {
+            // Editing only the URL saves every row exactly as loaded.
+            await runEditorScript(editor, `
+                document.querySelector('#url').value = '${testServer.baseUrl}/edited';
+                document.querySelector('#url').dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+            `);
+            assert.strictEqual(invoke.collection.get('line-breaks')?.request.url, `${testServer.baseUrl}/edited`);
+            assert.deepStrictEqual(invoke.collection.get('line-breaks')?.request.query, query);
+            assert.deepStrictEqual(invoke.collection.get('line-breaks')?.request.headers, headers);
+
+            // An edited field saves what was typed, while the other fields in the row keep their originals.
+            await runEditorScript(editor, `
+                const [, firstValue, , secondName] = document.querySelectorAll('#query-rows input');
+                firstValue.value = 'typed';
+                secondName.value = 'renamed';
+                firstValue.dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+            `);
+            assert.deepStrictEqual(invoke.collection.get('line-breaks')?.request.query, [{ name: 'tag', value: 'typed' }, { name: 'renamed', value: 'x' }]);
+            assert.deepStrictEqual(invoke.collection.get('line-breaks')?.request.headers, headers);
+        } finally {
+            editor.panel.dispose();
+            invoke.dispose();
+        }
+    });
+
     // ---- Response display ----
 
     test('closing an unsaved draft frees its run state and cancels its run, but a saved request keeps its result', async () => {
