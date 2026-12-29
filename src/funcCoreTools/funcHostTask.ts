@@ -432,9 +432,8 @@ export async function getFuncPortFromTaskOrProject(context: IActionContext, func
             const localSettings = await getLocalSettingsJson(context, path.join(projectPath, localSettingsFileName));
             if (localSettings.Host) {
                 const key = Object.keys(localSettings.Host).find(k => k.toLowerCase() === 'localhttpport');
-                const port = key ? parseFuncPort(localSettings.Host[key]) : undefined;
-                if (port) {
-                    return port;
+                if (key && localSettings.Host[key]) {
+                    return localSettings.Host[key];
                 }
             }
         }
@@ -446,17 +445,6 @@ export async function getFuncPortFromTaskOrProject(context: IActionContext, func
     return defaultFuncPort;
 }
 
-function parseFuncPort(value: unknown): string | undefined {
-    const port = typeof value === 'number' ? value.toString() : value;
-    if (typeof port === 'string' && /^\d{1,5}$/.test(port)) {
-        const portNumber = parseInt(port, 10);
-        if (portNumber >= 1 && portNumber <= 65535) {
-            return portNumber.toString();
-        }
-    }
-    return undefined;
-}
-
 /**
  * Finds the process ID that is listening on the specified port
  * @param port The port number to search for
@@ -464,10 +452,7 @@ function parseFuncPort(value: unknown): string | undefined {
  */
 async function findPidByPort(port: string | number): Promise<number | undefined> {
     try {
-        const portNumber = parseFuncPort(port);
-        if (!portNumber) {
-            return undefined;
-        }
+        const portNumber = typeof port === 'string' ? port : port.toString();
 
         if (process.platform === 'win32') {
             // Windows: Use netstat to find the process using the port
