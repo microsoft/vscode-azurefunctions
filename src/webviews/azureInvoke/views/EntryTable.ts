@@ -5,6 +5,7 @@
 
 import { type AzInvokeHttpFieldRow } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { type HttpRequestViewLabels } from '../shared/invocationEditorProtocol';
+import { loadText, readText } from './loadedText';
 
 /**
  * Editable rows of name, value, and an enabled checkbox, used for query parameters and headers.
@@ -12,9 +13,6 @@ import { type HttpRequestViewLabels } from '../shared/invocationEditorProtocol';
  * so the table calls `onChange` for those itself.
  */
 export class EntryTable {
-    /** Original text of unedited fields that the single-line input can't show, such as a value with a line break. */
-    private readonly loadedText = new WeakMap<HTMLInputElement, string>();
-
     public constructor(
         private readonly rows: HTMLElement,
         private readonly addButton: HTMLButtonElement,
@@ -44,8 +42,8 @@ export class EntryTable {
     public read(): AzInvokeHttpFieldRow[] {
         return Array.from(this.rows.querySelectorAll<HTMLElement>(':scope > .entry-row')).flatMap(row => {
             const [nameInput, valueInput, enabled] = row.querySelectorAll('input');
-            const name = this.readField(nameInput);
-            const value = this.readField(valueInput);
+            const name = readText(nameInput);
+            const value = readText(valueInput);
             if (!name.trim() && !value && row.dataset.loadedBlank !== 'true') {
                 return [];
             }
@@ -57,14 +55,6 @@ export class EntryTable {
                 ...(row.dataset.explicitEnabled === 'true' || !enabled.checked ? { enabled: enabled.checked } : {}),
             }];
         });
-    }
-
-    /**
-     * Returns the field's text, or its loaded text until the field is edited.
-     * A single-line input drops line breaks, so an unedited field would otherwise save without them.
-     */
-    private readField(input: HTMLInputElement): string {
-        return this.loadedText.get(input) ?? input.value;
     }
 
     /**
@@ -95,11 +85,7 @@ export class EntryTable {
         input.placeholder = label;
         input.setAttribute('aria-label', label);
         input.spellcheck = false;
-        input.value = value;
-        if (input.value !== value) {
-            this.loadedText.set(input, value);
-            input.addEventListener('input', () => this.loadedText.delete(input), { once: true });
-        }
+        loadText(input, value);
         return input;
     }
 

@@ -8,6 +8,7 @@ import { type HttpRequestMessage, type HttpRequestViewConfiguration, type HttpRe
 import { EntryTable } from './EntryTable';
 import { ResponseBindingsEditor } from './ResponseBindingsEditor';
 import { formatResponseBody, splitIntoBlocks } from './formatResponseBody';
+import { loadText, readText } from './loadedText';
 import './httpRequestView.css';
 
 declare global {
@@ -65,7 +66,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
                 <div class="request-bar">
                     <label class="method-field"><span class="sr-only" data-label="method"></span><select id="method"></select></label>
                     <label class="url-field"><span class="sr-only" data-label="url"></span><input id="url" type="url" placeholder="http://localhost:7071/api/HttpTrigger" required spellcheck="false"></label>
-                    <button id="send" type="submit" data-label="send"></button>
+                    <button id="send" type="button" data-label="send"></button>
                     <button id="run-chain" type="button" class="secondary" hidden></button>
                     <button id="abort" type="button" class="secondary" data-label="cancel" hidden></button>
                 </div>
@@ -183,7 +184,8 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
         method.add(new Option(value, value));
     }
     method.value = configuration.request.method;
-    getElement<HTMLInputElement>('#url').value = configuration.request.url;
+    const url = getElement<HTMLInputElement>('#url');
+    loadText(url, configuration.request.url);
 
     const query = new EntryTable(getElement('#query-rows'), getElement<HTMLButtonElement>('#add-query'), configuration.request.query, labels, markDirty);
     const headers = new EntryTable(getElement('#header-rows'), getElement<HTMLButtonElement>('#add-header'), configuration.request.headers, labels, markDirty);
@@ -251,7 +253,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
     function readRequest(): AzInvokeHttpRequest {
         return {
             method: httpMethods[method.selectedIndex],
-            url: getElement<HTMLInputElement>('#url').value,
+            url: readText(url),
             query: query.read(),
             headers: headers.read(),
             body: restoreLineEndings(body.value, openedBody),
@@ -326,10 +328,11 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
         setSending(true);
     }
     /**
-     * Sends the form's current request to the extension. With `runDependencies`, its prerequisites run first.
+     * Sends the form's current request to the extension, unless the browser reports an invalid field, such as an empty URL.
+     * With `runDependencies`, its prerequisites run first.
      */
     function sendRequest(runDependencies = false): void {
-        if (sending) {
+        if (sending || !getElement<HTMLFormElement>('#request-form').reportValidity()) {
             return;
         }
 
@@ -341,17 +344,15 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
             request: readRequest(),
         });
     }
-    // Send is the form's submit button, so pressing Enter in the URL field also sends.
-    getElement<HTMLFormElement>('#request-form').addEventListener('submit', event => {
-        event.preventDefault();
-        sendRequest();
-    });
-    // Run chain isn't a submit button, so check the form's required fields here.
-    runChain.addEventListener('click', () => {
-        if (getElement<HTMLFormElement>('#request-form').reportValidity()) {
-            sendRequest(true);
+    // Keep Send out of form submission. Browsers press a submit button on Enter in any field, including query and header rows.
+    send.addEventListener('click', () => sendRequest());
+    url.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.isComposing) {
+            event.preventDefault();
+            sendRequest();
         }
     });
+    runChain.addEventListener('click', () => sendRequest(true));
     abort.addEventListener('click', () => api.postMessage({ command: 'abortRequest' }));
     // ---- Messages from the extension ----
     window.addEventListener('message', (event: MessageEvent<HttpResponseMessage>) => {
