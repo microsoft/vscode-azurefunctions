@@ -19,7 +19,7 @@ export async function cloneProjectTemplate(repositoryUrl: string, gitRef: string
     if (!pinnedCommit) {
         args.push('--branch', gitRef.replace(/^refs\/(?:heads|tags)\//, ''));
     }
-    args.push(repositoryUrl, destination);
+    args.push('--', repositoryUrl, destination);
     await cpUtils.executeCommand(undefined, undefined, 'git', composeArgs(withQuotedArg(...args))());
     if (pinnedCommit) {
         await cpUtils.executeCommand(undefined, destination, 'git', composeArgs(withQuotedArg('fetch', '--depth', '1', 'origin', gitRef))());
