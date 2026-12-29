@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Environment } from '@azure/ms-rest-azure-env';
 import { type Location } from '@azure/arm-resources-subscriptions';
 import { createHttpHeaders, createPipelineRequest } from '@azure/core-rest-pipeline';
 import { setLocationsTask, WebsiteOS, type IAppServiceWizardContext } from '@microsoft/vscode-azext-azureappservice';
@@ -22,6 +23,11 @@ export enum FunctionAppHostingPlans {
 
 export const allAvailableFunctionAppHostingPlans = new Set([FunctionAppHostingPlans.Flex, FunctionAppHostingPlans.Consumption, FunctionAppHostingPlans.Premium, FunctionAppHostingPlans.AppService]);
 
+// Flex Consumption is not available in Azure China
+export function isFlexConsumptionSupported(context: Pick<IAppServiceWizardContext, 'environment'>): boolean {
+    return context.environment?.name !== Environment.ChinaCloud.name;
+}
+
 export class FunctionAppHostingPlanStep extends AzureWizardPromptStep<IFunctionAppWizardContext> {
     constructor(private readonly availablePlans: Set<FunctionAppHostingPlans>) {
         super();
@@ -29,7 +35,7 @@ export class FunctionAppHostingPlanStep extends AzureWizardPromptStep<IFunctionA
 
     public async prompt(context: IFunctionAppWizardContext): Promise<void> {
         const picks: IAzureQuickPickItem<[boolean, boolean, RegExp | undefined]>[] = [];
-        if (this.availablePlans.has(FunctionAppHostingPlans.Flex)) {
+        if (this.availablePlans.has(FunctionAppHostingPlans.Flex) && isFlexConsumptionSupported(context)) {
             picks.push({ label: localize('flexConsumption', 'Flex Consumption'), data: [false, true, undefined] });
         }
         if (this.availablePlans.has(FunctionAppHostingPlans.Consumption)) {
@@ -59,6 +65,8 @@ export class FunctionAppHostingPlanStep extends AzureWizardPromptStep<IFunctionA
     public configureBeforePrompt(context: IFunctionAppWizardContext): void | Promise<void> {
         if (context.useFlexConsumptionPlan) {
             setFlexConsumptionPlanProperties(context);
+        } else if (context.useConsumptionPlan && context.dockerfilePath === undefined) {
+            setConsumptionPlanProperties(context);
         }
     }
 }
