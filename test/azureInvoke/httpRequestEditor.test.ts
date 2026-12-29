@@ -222,12 +222,12 @@ suite('Azure Invoke request editor', () => {
         }
     });
 
-    test('a prerequisite sent from its tab stays current, with or without saved blank rows', async () => {
+    test('a prerequisite sent from its tab stays current, with or without saved blank rows or a trailing space in its URL', async () => {
         const invoke = await createInvokeWithEditors();
         const [source, target] = accountChain();
         try {
-            for (const headers of [[], [{ name: '', value: '' }]]) {
-                const prerequisite = { ...source, request: { ...source.request, headers } };
+            for (const edits of [{}, { headers: [{ name: '', value: '' }] }, { url: `${source.request.url} ` }]) {
+                const prerequisite = { ...source, request: { ...source.request, ...edits } };
                 invoke.collection.saveMany([prerequisite, target]);
                 // Start without the last pass's response, which the tab would show before the new one arrives.
                 invoke.chainRunner.clear();
@@ -239,6 +239,57 @@ suite('Azure Invoke request editor', () => {
                 assert.strictEqual((await invoke.chainRunner.sendRequest(target, { saved: true })).status, 200);
                 editor.panel.dispose();
             }
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('a saved URL keeps its trailing space until the URL is edited', async () => {
+        const invoke = await createInvokeWithEditors();
+        const url = `${testServer.baseUrl}/spaced`;
+        const saved = { id: 'spaced-url', name: 'Spaced URL', request: request({ url: `${url} ` }) };
+        invoke.collection.save(saved);
+        try {
+            const editor = invoke.editorManager.open(saved, true);
+            // Each pass edits one field, saves, and checks the saved URL.
+            for (const [field, expected] of [['#body', `${url} `], ['#url', url]]) {
+                await runEditorScript(editor, `
+                    document.querySelector('${field}').dispatchEvent(new Event('input', { bubbles: true }));
+                    document.querySelector('#save').click();
+                    await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+                `);
+                assert.strictEqual(invoke.collection.get('spaced-url')?.request.url, expected);
+            }
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('Enter sends from the URL field only', async () => {
+        const invoke = await createInvokeWithEditors();
+        const saved = { id: 'enter', name: 'Enter', request: request({ query: [{ name: 'debug', value: '1' }] }) };
+        invoke.collection.save(saved);
+        try {
+            await runEditorScript(invoke.editorManager.open(saved, true), `
+                // Browsers press a form's default button on Enter in any of its fields. Script key events don't
+                // trigger that, so check that the form has no default button.
+                if (document.querySelector('#request-form button:default')) throw new Error('Enter in any field would send');
+
+                const pressEnter = selector => document.querySelector(selector).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                pressEnter('#query-rows input');
+                if (document.querySelector('#send').disabled) throw new Error('Enter in a query field sent the request');
+
+                // An invalid URL is reported instead of sent.
+                const url = document.querySelector('#url');
+                const validUrl = url.value;
+                url.value = '';
+                pressEnter('#url');
+                if (document.querySelector('#send').disabled) throw new Error('An empty URL was sent');
+
+                url.value = validUrl;
+                pressEnter('#url');
+                await waitFor(() => !document.querySelector('#response-body').hidden);
+            `);
         } finally {
             invoke.dispose();
         }
