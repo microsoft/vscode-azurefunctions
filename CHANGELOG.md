@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+* [[5463](https://github.com/microsoft/vscode-azurefunctions/pull/5463)] Stop `git clone` from reading template repository URLs as options.
 * [[5460](https://github.com/microsoft/vscode-azurefunctions/pull/5460)] Avoid false startup version-check failures when a custom Core Tools path is configured or Windows npm lists Core Tools but `func` is not on `PATH`.
 * [[5430](https://github.com/microsoft/vscode-azurefunctions/pull/5430)] Prune unselected connector webhook functions referenced by supported deployment-hook statements and inline lists ([5411](https://github.com/microsoft/vscode-azurefunctions/issues/5411)); other sample shapes remain conservatively preserved.
 * [[5330](https://github.com/microsoft/vscode-azurefunctions/pull/5330)] Remove the outdated pre-flight check that stopped Durable Task Scheduler creation when the `Microsoft.DurableTask` provider was not registered, so the wizard now registers it ([5244](https://github.com/microsoft/vscode-azurefunctions/issues/5244))
