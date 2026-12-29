@@ -650,6 +650,12 @@ def work(msg: func.QueueMessage) -> None:
         // The trigger was found, but its file can't be read again to set it up.
         await run(read => read > 1, getConnectorSource('POLL'));
 
+        // Another file mentions a trigger, and an unrelated file can't be read again.
+        const appPath = path.join(projectPath, 'app.ts');
+        await fs.promises.writeFile(appPath, 'app.connectorTrigger("OnItem", createOptions());');
+        await run(read => read > 1);
+        await fs.promises.rm(appPath);
+
         // Only the unreadable file can contain the trigger, but an event was recorded or authentication is running.
         await ensureConnectorAzdAuthServer(projectPath, [undefined], { pinCredential: true },
             async identity => await ConnectorAzdAuthServer.start(identity, async () => ({ token: 't', expiresOn: 'e' })));

@@ -101,7 +101,7 @@ export async function validateConnectorNamespacePreDebug(
                 logScanError(context, projectPath, error);
                 scanErrors.push(error);
             });
-            usesConnectorTriggers ||= detected.any;
+            usesConnectorTriggers ||= detected.any || detected.mentioned;
             webhook = detected.webhook;
             if (scanErrors.length > 0) {
                 if (usesConnectorTriggers) {
@@ -138,7 +138,7 @@ export async function validateConnectorNamespacePreDebug(
             }
             // This only reads local project files, so the error is safe to log.
             logScanError(context, projectPath, error);
-            // Every file was just checked without finding a trigger, so one that can't be checked again doesn't matter.
+            // Every file was just checked and none mentions a trigger, so one that can't be checked again doesn't matter.
             if (usesConnectorTriggers || !isConnectorTriggerScanError(error)) {
                 throw error;
             }

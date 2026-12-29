@@ -16,7 +16,7 @@ const functionJsonGlob = '*/function.json';
 const connectorSourceGlob = '**/*.{cs,py,js,ts}';
 const connectorCallPattern = /\b(?:(?:app\.)?connectorTrigger(?:<[^()\r\n]+>)?|connectors(?:\.[A-Za-z_$][\w$]*){2})\s*\(\s*["']([^"']+)["']\s*,\s*/gid;
 const structuralTokenPattern = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|[{}()[\],]/g;
-// Loose on purpose: when part of the project can't be checked, a mention anywhere in a file counts, even in a comment.
+// Loose on purpose: a mention anywhere in a file counts, even in a comment.
 // `connectors.x.y(...)` alone could be any library, so the Functions package is matched instead.
 const connectorMentionPattern = /connector_?trigger|@azure\/functions-extensions-connectors/i;
 const pythonTokenPattern = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[^\r\n]*/g;
@@ -56,15 +56,14 @@ export async function findConnectorTriggerRegistrations(
 
 /**
  * Checks for Connector Triggers of any delivery mode, and for webhook ones, reading each file once.
- * If part of the project can't be checked, any mention of Connector Triggers in the rest counts.
+ * Also returns whether a source file mentions Connector Triggers, which includes ones that can't be parsed.
  * @param onScanError Called when files can't be searched, or a source file can't be read or parsed. That part is then skipped.
  */
 export async function detectConnectorTriggers(
     projectPath: string,
     onScanError: (error: Error) => void,
-): Promise<{ any: boolean; webhook: boolean }> {
+): Promise<{ any: boolean; mentioned: boolean; webhook: boolean }> {
     let webhook = false;
-    let incomplete = false;
     let mentioned = false;
     const registrations = await findRegistrations(projectPath, data => {
         webhook ||= hasWebhookConnectorBinding(data);
@@ -75,11 +74,8 @@ export async function detectConnectorTriggers(
         const triggers = getConnectorTriggerDeliveries(content, extension);
         webhook ||= triggers.some(trigger => trigger.webhook);
         return triggers.map(trigger => trigger.functionName);
-    }, error => {
-        incomplete = true;
-        onScanError(error);
-    });
-    return { any: registrations.length > 0 || (incomplete && mentioned), webhook };
+    }, onScanError);
+    return { any: registrations.length > 0, mentioned, webhook };
 }
 
 function hasWebhookConnectorBinding(data: unknown): boolean {
