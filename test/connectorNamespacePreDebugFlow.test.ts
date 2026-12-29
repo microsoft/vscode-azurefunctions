@@ -769,6 +769,19 @@ def work(msg: func.QueueMessage) -> None:
         assert.ok(logs.some(log => log.includes('app.ts')));
     });
 
+    test('still stops when a loop registers triggers with connectors from a shared module', async () => {
+        await fs.promises.writeFile(path.join(projectPath, 'app.js'), `const { connectors } = require('./shared.cjs');
+function register(names, options) {
+    for (const name of names) { connectors.sharepoint.onChangedItems(name, options); }
+}
+`);
+        const harness = await createHarness();
+        harness.dependencies.bindingResolver = new ProjectConnectorTriggerBindingResolver();
+        const logs = await captureLogs(() => assert.rejects(
+            validateConnectorNamespacePreDebug(harness.context, projectPath, harness.dependencies), ConnectorTriggerF5SetupError));
+        assert.ok(logs.some(log => log.includes('app.js')));
+    });
+
     test('still cancels when the check for Connector Triggers is cancelled', async () => {
         for (const error of [new UserCancelledError('synthetic'), new CancellationError()]) {
             for (const failingSearch of [1, 3]) {

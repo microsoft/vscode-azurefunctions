@@ -19,6 +19,8 @@ const structuralTokenPattern = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\
 // Loose on purpose: a mention anywhere in a file counts, even in a comment.
 // `connectors.x.y(...)` alone could be any library, so the Functions package is matched instead.
 const connectorMentionPattern = /connector_?trigger|@azure\/functions-extensions-connectors/i;
+// Only used for a file that can't be parsed, where a call like this may be what the parser rejected.
+const connectorCallMentionPattern = /\bconnectors(?:\.[A-Za-z_$][\w$]*){2}/i;
 const pythonTokenPattern = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[^\r\n]*/g;
 
 export interface ConnectorTriggerBindingCandidate {
@@ -69,11 +71,15 @@ export async function detectConnectorTriggers(
         webhook ||= hasWebhookConnectorBinding(data);
         return getConnectorTriggerRegistrationCountFromFunctionJson(data);
     }, (content, extension) => {
-        // Comes first because checking the triggers throws when the file can't be parsed.
         mentioned ||= connectorMentionPattern.test(content);
-        const triggers = getConnectorTriggerDeliveries(content, extension);
-        webhook ||= triggers.some(trigger => trigger.webhook);
-        return triggers.map(trigger => trigger.functionName);
+        try {
+            const triggers = getConnectorTriggerDeliveries(content, extension);
+            webhook ||= triggers.some(trigger => trigger.webhook);
+            return triggers.map(trigger => trigger.functionName);
+        } catch (error) {
+            mentioned ||= connectorCallMentionPattern.test(content);
+            throw error;
+        }
     }, onScanError);
     return { any: registrations.length > 0, mentioned, webhook };
 }
