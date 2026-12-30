@@ -14,6 +14,7 @@ import { ext } from '../../extensionVariables';
 import { localize } from '../../localize';
 import { getHttpTriggerMethod } from '../../tree/FunctionBase';
 import { FunctionTreeItemBase } from '../../tree/FunctionTreeItemBase';
+import { ContainerFunctionTreeItem } from '../../tree/containerizedFunctionApp/ContainerFunctionTreeItem';
 import { type FuncHostRequest } from '../../tree/IProjectTreeItem';
 import { RemoteFunctionTreeItem } from '../../tree/remoteProject/RemoteFunctionTreeItem';
 import { nonNullValue } from '../../utils/nonNull';
@@ -111,6 +112,9 @@ export async function executeFunctionWithInput(context: IActionContext, function
 
         if (client) {
             headers.set('x-functions-key', (await client.listHostKeys()).masterKey ?? '');
+        } else if (!func.isHttpTrigger && node instanceof ContainerFunctionTreeItem) {
+            // Non-HTTP functions use the admin endpoint, which requires a host key (no function-level key applies)
+            headers.set('x-functions-key', await node.function.getKey(context) ?? '');
         }
         try {
             responseText = (
@@ -137,7 +141,13 @@ export async function executeFunctionWithInput(context: IActionContext, function
                         input: JSON.stringify(functionInput),
                     }),
                     headers: headers.toJSON(),
+                    // cross-fetch would forward the host key to a redirect target
+                    redirect: headers.has('x-functions-key') ? 'manual' : 'follow',
                 });
+                if (headers.has('x-functions-key') && response.status >= 300 && response.status < 400) {
+                    context.telemetry.maskEntireErrorMessage = true;
+                    throw new Error(localize('unexpectedRedirect', 'The function host responded with an unexpected redirect (HTTP {0}). The function was not executed.', response.status), { cause: error });
+                }
                 responseText = await response.text();
             } else {
                 context.telemetry.maskEntireErrorMessage = true; // since the response is directly related to the code the user authored themselves

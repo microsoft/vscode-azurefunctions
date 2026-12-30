@@ -12,6 +12,9 @@ import { ext } from '../src/extensionVariables';
 import { ParsedFunctionJson } from '../src/funcConfig/function';
 import { FuncVersion } from '../src/FuncVersion';
 import { CentralTemplateProvider } from '../src/templates/CentralTemplateProvider';
+import { ContainerFunctionItem } from '../src/tree/containerizedFunctionApp/ContainerFunctionItem';
+import { ContainerFunctionTreeItem } from '../src/tree/containerizedFunctionApp/ContainerFunctionTreeItem';
+import { ContainerFunctionsTreeItem } from '../src/tree/containerizedFunctionApp/ContainerFunctionsTreeItem';
 import { type IProjectTreeItem } from '../src/tree/IProjectTreeItem';
 import { ProjectSource } from '../src/tree/projectContextValues';
 import { RemoteFunction } from '../src/tree/remoteProject/RemoteFunction';
@@ -22,7 +25,7 @@ suite('Execute Function HTTP methods', () => {
     let server: Server;
     let hostUrl: string;
     let requests: { method: string | undefined; url: string | undefined; body: string; headers: IncomingHttpHeaders }[];
-    let responses: { status: number; body: string }[];
+    let responses: { status: number; body: string; location?: string }[];
     let project: IProjectTreeItem;
     let templateProvider: CentralTemplateProvider;
     let sampleLookups: number;
@@ -42,7 +45,7 @@ suite('Execute Function HTTP methods', () => {
             request.on('end', () => {
                 requests.push({ method: request.method, url: request.url, body, headers: request.headers });
                 const reply = responses.shift() ?? { status: 200, body: 'Hello, World!' };
-                response.writeHead(reply.status);
+                response.writeHead(reply.status, reply.location ? { Location: reply.location } : undefined);
                 response.end(reply.body);
             });
         });
@@ -198,6 +201,36 @@ suite('Execute Function HTTP methods', () => {
         assert.strictEqual(requests[0].url, '/api/invoke?name=Azure&code=test-function-key');
         assert.strictEqual(requests[0].headers['x-functions-key'], 'test-host-key');
         assert.strictEqual(requests[0].body, '');
+    });
+
+    function createContainerNode(): ContainerFunctionTreeItem {
+        const func = new ContainerFunctionItem(project, 'testFunction', new ParsedFunctionJson({
+            bindings: [{ type: 'eventGridTrigger' }],
+        }), Object.create(ContainerFunctionsTreeItem.prototype), { location: 'westus' });
+        func.getKey = async () => 'test-host-key';
+        const node: ContainerFunctionTreeItem = Object.create(ContainerFunctionTreeItem.prototype);
+        Object.defineProperties(node, {
+            function: { value: func },
+            parent: { value: { site: {} } },
+        });
+        node.runWithTemporaryDescription = async (_context, _description, callback) => callback();
+        return node;
+    }
+
+    test('containerized tree invocation of an Event Grid function sends the host key to the admin endpoint', async () => {
+        await executeFunctionWithInput(await createContext(), { id: 'test-event' }, createContainerNode());
+
+        assert.strictEqual(requests[0].url, '/admin/functions/testFunction');
+        assert.strictEqual(requests[0].headers['x-functions-key'], 'test-host-key');
+    });
+
+    test('containerized 400 retry does not follow redirects with the host key', async () => {
+        responses.push({ status: 400, body: 'Input must be a string.' }, { status: 302, body: '', location: `${hostUrl}/redirected` });
+
+        await assert.rejects(executeFunctionWithInput(await createContext(), { id: 'test-event' }, createContainerNode()), /redirect/);
+
+        assert.deepStrictEqual(requests.map(r => r.url), ['/admin/functions/testFunction', '/admin/functions/testFunction']);
+        assert.strictEqual(requests[1].headers['x-functions-key'], 'test-host-key');
     });
 
     for (const trigger of ['queueTrigger', 'timerTrigger']) {
