@@ -38,7 +38,7 @@ A binding has a variable `name`, a source invocation ID `sourceId`, and a select
 
 Each binding makes its `sourceId` a prerequisite because the request needs that result. `dependsOn` lists prerequisites in run order, with or without bindings. `getRequestDependencies` combines both into one list of unique prerequisite IDs for the chain planner: `dependsOn` first, then binding sources it doesn't list. A prerequisite's own prerequisites still run before it.
 
-The editor's Dependencies tab shows one ordered list of requests. Each request in it holds the variables filled from it. Saving writes the whole list to `dependsOn` in display order, so the order users see, including after drag and drop, is the run order. Each variable is saved as a binding, a name plus a selector, and never as the value it resolves to.
+The editor's Dependencies tab shows one ordered list of requests. Each request in it holds the variables filled from it. The order users see, including after drag and drop, is the run order. After an edit on this tab, Save and Send write the whole list to `dependsOn` in display order. Until then they keep the loaded `bindings` and `dependsOn` unchanged, because the chain runner treats a result sent with a different definition as out of date. Each variable is saved as a binding, a name plus a selector, and never as the value it resolves to.
 
 Binding names are case-sensitive and use 1 to 64 ASCII letters, digits, underscores, or hyphens. A digit can come first, but a hyphen cannot. For example, `{{2fa-code}}` is valid. These names are local aliases, so they do not have to match the field names in the API response. `guid` is reserved.
 

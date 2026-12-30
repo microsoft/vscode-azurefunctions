@@ -57,8 +57,8 @@ export function isHttpInvocation(value: unknown): value is HttpInvocation {
 }
 /**
  * The chain planner needs one list of prerequisite IDs, in run order. `dependsOn` comes first and sets the order.
- * Binding sources missing from `dependsOn` still run, after the listed ones. The editor lists every prerequisite
- * in `dependsOn`, so the order users see on the Dependencies tab is the run order.
+ * Binding sources missing from `dependsOn` still run, after the listed ones. The Dependencies
+ * tab shows this order and writes the whole list to `dependsOn` once the user edits it.
  *
  * @example
  * getRequestDependencies({

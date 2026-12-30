@@ -27,6 +27,7 @@ interface RequestGroup {
 /**
  * Edits the requests that run first and the values read from them, without resolving any value.
  * `dependsOn` saves the list in display order, which is the run order. `bindings` saves each value's variable and selector.
+ * Until the user edits this tab, both are saved and sent exactly as they were loaded.
  */
 export class ResponseBindingsEditor {
     public readonly element = document.createElement('section');
@@ -36,12 +37,14 @@ export class ResponseBindingsEditor {
     private sources: InvocationSource[];
     /** Group being dragged by its grip, if any. */
     private dragged: RequestGroup | undefined;
+    /** Saved definitions this tab was filled from. Cleared by the first edit. */
+    private loaded: Pick<AzInvokeHttpRequest, 'bindings' | 'dependsOn'> | undefined;
 
     public constructor(
         request: AzInvokeHttpRequest,
         sources: InvocationSource[],
         private readonly labels: DependencyLabels,
-        private readonly onChange: () => void,
+        private readonly notifyChange: () => void,
     ) {
         this.element.className = 'response-bindings';
         this.sources = sources;
@@ -59,8 +62,14 @@ export class ResponseBindingsEditor {
         this.set(request);
     }
 
-    /** Converts form controls back to saved definitions, leaving empty lists absent. */
+    /**
+     * Returns the loaded definitions until the first edit, then converts the form controls, leaving empty lists absent.
+     */
     public read(): Pick<AzInvokeHttpRequest, 'bindings' | 'dependsOn'> {
+        // Don't rebuild unedited definitions. The result of a request sent in another shape counts as out of date.
+        if (this.loaded) {
+            return this.loaded;
+        }
         const bindings = this.groups.flatMap(group => group.rows.map(row => ({ name: row.name.value, sourceId: group.id, pointer: row.pointer.value })));
         const dependsOn = this.groups.map(group => group.id);
         return {
@@ -80,6 +89,10 @@ export class ResponseBindingsEditor {
                 }
             }
         }
+        this.loaded = {
+            ...(request.bindings ? { bindings: request.bindings } : {}),
+            ...(request.dependsOn ? { dependsOn: request.dependsOn } : {}),
+        };
         this.updateLimits();
     }
 
@@ -89,6 +102,14 @@ export class ResponseBindingsEditor {
             group.title.textContent = this.getName(group.id);
         }
         this.updateLimits();
+    }
+
+    /**
+     * Reports an edit. Every edit must go through here, so `read` stops returning the loaded definitions.
+     */
+    private onChange(): void {
+        this.loaded = undefined;
+        this.notifyChange();
     }
 
     private appendGroup(id: string): RequestGroup {

@@ -244,6 +244,73 @@ suite('Azure Invoke request editor', () => {
         }
     });
 
+    test('a dependent request sent from its tab stays current when its saved dependencies are not in the shape the tab writes', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, middle] = accountChain();
+        const other = { id: 'other', name: 'Other', request: request() };
+        const target = { id: 'target', name: 'Target', request: request({ dependsOn: [middle.id] }) };
+        const accountId = { name: 'accountId', sourceId: source.id, pointer: '/body/id' };
+        try {
+            for (const dependencies of [
+                { bindings: [accountId] },
+                // The tab groups variables by request, so it lists `active` before `otherStatus`.
+                {
+                    bindings: [accountId, { name: 'otherStatus', sourceId: other.id, pointer: '/status' }, { name: 'active', sourceId: source.id, pointer: '/body/active' }],
+                    dependsOn: [source.id, other.id],
+                },
+            ]) {
+                const saved = { ...middle, request: { ...middle.request, ...dependencies } };
+                invoke.collection.saveMany([source, other, saved, target]);
+                invoke.chainRunner.clear();
+                await invoke.chainRunner.sendRequest(source, { saved: true });
+                await invoke.chainRunner.sendRequest(other, { saved: true });
+                const editor = invoke.editorManager.open(saved, true);
+                await runEditorScript(editor, `
+                    document.querySelector('#send').click();
+                    await waitFor(() => !document.querySelector('#response-body').hidden);
+                    if (document.querySelector('#save-status').textContent !== 'Saved for this session') throw new Error('Sending marked the request as unsaved.');
+                `);
+                assert.strictEqual((await invoke.chainRunner.sendRequest(target, { saved: true })).status, 200);
+                editor.panel.dispose();
+            }
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('saved dependencies keep their shape until they are edited, then save in display order', async () => {
+        const invoke = await createInvokeWithEditors();
+        const sources = ['first', 'second'].map(id => ({ id, name: id, request: request() }));
+        const bindings = [
+            { name: 'a', sourceId: 'first', pointer: '/body/a' },
+            { name: 'b', sourceId: 'second', pointer: '/body/b' },
+            { name: 'c', sourceId: 'first', pointer: '/body/c' },
+        ];
+        const saved = { id: 'linked', name: 'Linked', request: request({ bindings }) };
+        invoke.collection.saveMany([...sources, saved]);
+        const editor = invoke.editorManager.open(saved, true);
+        try {
+            // Each pass makes one edit, saves, and checks the saved dependencies.
+            for (const { edit, expected } of [
+                { edit: `document.querySelector('#body').dispatchEvent(new Event('input', { bubbles: true }));`, expected: { bindings, dependsOn: undefined } },
+                {
+                    edit: `document.querySelectorAll('.grip')[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));`,
+                    expected: { bindings: [bindings[1], bindings[0], bindings[2]], dependsOn: ['second', 'first'] },
+                },
+            ]) {
+                await runEditorScript(editor, `
+                    ${edit}
+                    document.querySelector('#save').click();
+                    await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+                `);
+                const request = invoke.collection.get(saved.id)?.request;
+                assert.deepStrictEqual({ bindings: request?.bindings, dependsOn: request?.dependsOn }, expected);
+            }
+        } finally {
+            invoke.dispose();
+        }
+    });
+
     test('a saved URL keeps its trailing space until the URL is edited', async () => {
         const invoke = await createInvokeWithEditors();
         const url = `${testServer.baseUrl}/spaced`;
