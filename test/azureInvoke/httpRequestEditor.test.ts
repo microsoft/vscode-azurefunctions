@@ -8,6 +8,8 @@ import * as assert from 'assert';
 import { createServer, type ServerResponse } from 'http';
 import { type AddressInfo } from 'net';
 import * as vscode from 'vscode';
+import { parseInvocationCollection, serializeInvocationCollection } from '../../src/azureInvoke/collectionFile';
+import { planInvocationChain } from '../../src/azureInvoke/httpInvocation';
 import { InvocationRunState } from '../../src/azureInvoke/invocationRunner/InvocationRunStatus';
 import { InvocationEditor } from '../../src/webviews/azureInvoke/extension/InvocationEditor';
 import { formatResponseBody, splitIntoBlocks } from '../../src/webviews/azureInvoke/views/formatResponseBody';
@@ -242,6 +244,73 @@ suite('Azure Invoke request editor', () => {
         }
     });
 
+    test('a dependent request sent from its tab stays current when its saved dependencies are not in the shape the tab writes', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, middle] = accountChain();
+        const other = { id: 'other', name: 'Other', request: request() };
+        const target = { id: 'target', name: 'Target', request: request({ dependsOn: [middle.id] }) };
+        const accountId = { name: 'accountId', sourceId: source.id, pointer: '/body/id' };
+        try {
+            for (const dependencies of [
+                { bindings: [accountId] },
+                // The tab groups variables by request, so it lists `active` before `otherStatus`.
+                {
+                    bindings: [accountId, { name: 'otherStatus', sourceId: other.id, pointer: '/status' }, { name: 'active', sourceId: source.id, pointer: '/body/active' }],
+                    dependsOn: [source.id, other.id],
+                },
+            ]) {
+                const saved = { ...middle, request: { ...middle.request, ...dependencies } };
+                invoke.collection.saveMany([source, other, saved, target]);
+                invoke.chainRunner.clear();
+                await invoke.chainRunner.sendRequest(source, { saved: true });
+                await invoke.chainRunner.sendRequest(other, { saved: true });
+                const editor = invoke.editorManager.open(saved, true);
+                await runEditorScript(editor, `
+                    document.querySelector('#send').click();
+                    await waitFor(() => !document.querySelector('#response-body').hidden);
+                    if (document.querySelector('#save-status').textContent !== 'Saved for this session') throw new Error('Sending marked the request as unsaved.');
+                `);
+                assert.strictEqual((await invoke.chainRunner.sendRequest(target, { saved: true })).status, 200);
+                editor.panel.dispose();
+            }
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('saved dependencies keep their shape until they are edited, then save in display order', async () => {
+        const invoke = await createInvokeWithEditors();
+        const sources = ['first', 'second'].map(id => ({ id, name: id, request: request() }));
+        const bindings = [
+            { name: 'a', sourceId: 'first', pointer: '/body/a' },
+            { name: 'b', sourceId: 'second', pointer: '/body/b' },
+            { name: 'c', sourceId: 'first', pointer: '/body/c' },
+        ];
+        const saved = { id: 'linked', name: 'Linked', request: request({ bindings }) };
+        invoke.collection.saveMany([...sources, saved]);
+        const editor = invoke.editorManager.open(saved, true);
+        try {
+            // Each pass makes one edit, saves, and checks the saved dependencies.
+            for (const { edit, expected } of [
+                { edit: `document.querySelector('#body').dispatchEvent(new Event('input', { bubbles: true }));`, expected: { bindings, dependsOn: undefined } },
+                {
+                    edit: `document.querySelectorAll('.grip')[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));`,
+                    expected: { bindings: [bindings[1], bindings[0], bindings[2]], dependsOn: ['second', 'first'] },
+                },
+            ]) {
+                await runEditorScript(editor, `
+                    ${edit}
+                    document.querySelector('#save').click();
+                    await waitFor(() => document.querySelector('#save').disabled && document.querySelector('#save-status').textContent === 'Saved for this session');
+                `);
+                const request = invoke.collection.get(saved.id)?.request;
+                assert.deepStrictEqual({ bindings: request?.bindings, dependsOn: request?.dependsOn }, expected);
+            }
+        } finally {
+            invoke.dispose();
+        }
+    });
+
     test('a saved URL keeps its trailing space until the URL is edited', async () => {
         const invoke = await createInvokeWithEditors();
         const url = `${testServer.baseUrl}/spaced`;
@@ -410,6 +479,155 @@ suite('Azure Invoke request editor', () => {
             invoke.collection.save(invocation);
         } finally {
             editor.panel.dispose();
+            invoke.dispose();
+        }
+    });
+
+    // ---- Authoring and running dependencies ----
+
+    test('Dependencies add requests by name or ID, keeps their order as the run order, and saves values under each request', async () => {
+        const invoke = await createInvokeWithEditors();
+        const sources = Array.from({ length: 30 }, (_, index) => ({ id: `source-${index}`, name: `Create resource ${index}`, request: request() }));
+        invoke.collection.saveMany(sources);
+        const target = { id: 'search-target', name: 'Search dependencies', request: request() };
+        const editor = invoke.editorManager.open(target, false);
+        try {
+            await runEditorScript(editor, `
+                document.querySelector('#dependencies-tab').click();
+                const section = document.querySelector('.response-bindings');
+                const picker = section.querySelector('.request-picker input');
+                const groups = () => [...section.querySelectorAll('.dependency-group')].map(group => group.dataset.sourceId).join();
+                const search = text => {
+                    picker.focus();
+                    picker.value = text;
+                    picker.dispatchEvent(new Event('input', { bubbles: true }));
+                };
+                const key = (element, name) => element.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+                const type = (input, text) => {
+                    input.value = text;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                };
+                if (groups()) throw new Error('Available requests were all listed.');
+
+                search('RESOURCE 29');
+                if (section.querySelectorAll('.request-options [role="option"]').length !== 1) throw new Error('Case-insensitive filtering failed.');
+                key(picker, 'ArrowDown');
+                if (!picker.getAttribute('aria-activedescendant')) throw new Error('Keyboard navigation is not accessible.');
+                key(picker, 'Enter');
+                if (groups() !== 'source-29' || picker.value) throw new Error('The chosen request was not added.');
+                section.querySelector('.dependency-header .remove').click();
+                if (groups()) throw new Error('Removed request is still listed.');
+
+                search('does not exist');
+                if (section.querySelector('.request-picker-empty').hidden) throw new Error('Empty search gives no feedback.');
+                key(picker, 'Enter');
+                search('source-7');
+                const options = section.querySelectorAll('[role="option"]');
+                if (options.length !== 1 || options[0].dataset.sourceId !== 'source-7') throw new Error('ID search found the wrong request.');
+                key(picker, 'Enter');
+                search('source-3');
+                key(picker, 'Escape');
+                if (picker.getAttribute('aria-expanded') !== 'false' || picker.value) throw new Error('Escape did not close and clear the picker.');
+                search('source-3');
+                key(picker, 'Enter');
+                search('source-');
+                if ([...section.querySelectorAll('[role="option"]')].some(option => ['source-3', 'source-7'].includes(option.dataset.sourceId))) throw new Error('Listed requests can be added twice.');
+                key(picker, 'Escape');
+                if (groups() !== 'source-7,source-3') throw new Error('Requests are not listed in the order they were added.');
+
+                const [seven, three] = section.querySelectorAll('.dependency-group');
+                if (seven.querySelector('.dependency-header span').textContent !== 'Create resource 7') throw new Error('Request name is missing.');
+                seven.querySelector('.add-variable').click();
+                const row = seven.querySelector('.binding-row');
+                const [name, pointer] = row.querySelectorAll('input');
+                if (name.value || pointer.value || pointer.placeholder !== '/body/id') throw new Error('A new value should start empty, with an example.');
+                type(name, 'accountId');
+                type(pointer, '/body/id');
+                // Removing a request's last value keeps the request, so it still runs first.
+                three.querySelector('.add-variable').click();
+                three.querySelector('.binding-row .remove').click();
+                if (groups() !== 'source-7,source-3' || three.querySelector('.binding-row')) throw new Error('Removing the last value removed the request.');
+
+                key(three.querySelector('.grip'), 'ArrowUp');
+                if (groups() !== 'source-3,source-7') throw new Error('Arrow keys did not reorder.');
+                three.querySelector('.grip').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+                if (!three.draggable) throw new Error('The grip does not start a drag.');
+                three.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }));
+                // Drop on the bottom edge: it is below the midpoint even when a background webview has no layout (all bounds 0).
+                const below = seven.getBoundingClientRect();
+                seven.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientY: below.bottom }));
+                three.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+                if (groups() !== 'source-7,source-3' || three.draggable) throw new Error('Dragging did not reorder.');
+                if (document.documentElement.scrollWidth > window.innerWidth) throw new Error('Dependencies overflow the page.');
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled);
+            `);
+            const saved = invoke.collection.get(target.id);
+            assert.ok(saved);
+            assert.deepStrictEqual(saved.request.bindings, [{ name: 'accountId', sourceId: 'source-7', pointer: '/body/id' }]);
+            assert.deepStrictEqual(saved.request.dependsOn, ['source-7', 'source-3']);
+            assert.deepStrictEqual(planInvocationChain(saved, id => invoke.collection.get(id)).map(invocation => invocation.id), ['source-7', 'source-3', target.id]);
+            editor.panel.dispose();
+            invoke.collection.save({ ...sources[7], name: 'Renamed source' });
+            await runEditorScript(invoke.editorManager.open(saved, true), `
+                await waitFor(() => document.querySelector('.dependency-header span').textContent === 'Renamed source');
+                const groups = [...document.querySelectorAll('.dependency-group')];
+                if (groups.map(group => group.dataset.sourceId).join() !== 'source-7,source-3') throw new Error('Reopening changed the order.');
+                if ([...groups[0].querySelectorAll('.binding-row input')].map(input => input.value).join() !== 'accountId,/body/id') throw new Error('Reopening lost the value.');
+                if (groups[1].querySelector('.binding-row')) throw new Error('Reopening added a value.');
+            `);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
+    test('users can author response links, run a chain, and reuse its output without repeating POST', async () => {
+        const invoke = await createInvokeWithEditors();
+        const [source, target] = accountChain();
+        invoke.collection.save(source);
+        const editor = invoke.editorManager.open({ ...target, request: { ...target.request, bindings: undefined } }, false);
+        const before = testServer.receivedRequests;
+        const accounts = testServer.accountBodies.length;
+        try {
+            await runEditorScript(editor, `
+                document.querySelector('#dependencies-tab').click();
+                if (document.querySelector('.dependency-group')) throw new Error('Every available request is listed to run first.');
+                const picker = document.querySelector('.request-picker input');
+                picker.focus();
+                picker.value = 'create acc';
+                picker.dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector('[role="option"]').click();
+                document.querySelector('.add-variable').click();
+                for (const [input, value] of [...document.querySelectorAll('.binding-row input')].map((input, index) => [input, ['accountId', '/body/id'][index]])) {
+                    input.value = value;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                if (document.querySelector('#run-chain').hidden) throw new Error('Run chain is unavailable.');
+                document.querySelector('#save').click();
+                await waitFor(() => document.querySelector('#save').disabled);
+                // Send cannot run until a successful prerequisite result exists.
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#error').hidden);
+                if (!${invokeErrorPatterns.noSuccessfulPrerequisite}.test(document.querySelector('#error').textContent)) throw new Error('Missing prerequisites were not explained.');
+
+                document.querySelector('#run-chain').click();
+                await waitFor(() => !document.querySelector('#response-body').hidden);
+                const chainResponse = JSON.parse(document.querySelector('#response-body').textContent);
+                if (!chainResponse.id.startsWith('account/') || !chainResponse.id.endsWith(' ?#')) throw new Error('The response ID was not encoded into the URL correctly.');
+                if (!document.querySelector('#url').value.includes('{{accountId}}')) throw new Error('The variable was replaced in the saved definition.');
+                document.querySelector('#send').click();
+                await waitFor(() => !document.querySelector('#response-body').hidden);
+                if (JSON.parse(document.querySelector('#response-body').textContent).id !== chainResponse.id) throw new Error('Send did not reuse the prior result.');
+            `);
+            // The chain sends create and lookup; the final Send repeats only lookup.
+            assert.strictEqual(testServer.receivedRequests, before + 3);
+            assert.strictEqual(testServer.accountBodies.length, accounts + 1);
+            assert.deepStrictEqual(invoke.collection.get(target.id)?.request.bindings, target.request.bindings);
+            const content = serializeInvocationCollection(invoke.collection.list());
+            assert.ok(!content.includes(`account/${testServer.accountNumber} ?#`));
+            assert.deepStrictEqual(parseInvocationCollection(content), invoke.collection.list());
+            assert.strictEqual(invoke.editorManager.size, 1);
+        } finally {
             invoke.dispose();
         }
     });

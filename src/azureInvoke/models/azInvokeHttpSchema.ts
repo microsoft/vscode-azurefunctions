@@ -56,9 +56,9 @@ export function isHttpInvocation(value: unknown): value is HttpInvocation {
     return httpInvocationSchema.safeParse(value).success;
 }
 /**
- * The chain planner needs one list of prerequisite IDs. A binding already needs
- * its source's output, so there's no need to list that source in `dependsOn`.
- * Use `dependsOn` to wait for an invocation without reading its output.
+ * The chain planner needs one list of prerequisite IDs, in run order. `dependsOn` comes first and sets the order.
+ * Binding sources missing from `dependsOn` still run, after the listed ones. The Dependencies
+ * tab shows this order and writes the whole list to `dependsOn` once the user edits it.
  *
  * @example
  * getRequestDependencies({

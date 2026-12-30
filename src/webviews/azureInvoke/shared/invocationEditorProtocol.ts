@@ -16,10 +16,10 @@ import { type AzInvokeHttpRequest } from '../../../azureInvoke/models/azInvokeHt
  * Messages from the webview to the extension.
  */
 export type HttpRequestMessage =
-    // The webview is listening. The extension replays any run in progress.
+    // The webview is listening. The extension replies with the dependency sources and replays any run in progress.
     | { command: 'ready' }
-    // Send the form's current request, which may have unsaved edits.
-    | { command: 'sendRequest'; request: AzInvokeHttpRequest }
+    // Send the form's current request, which may have unsaved edits. With `runDependencies`, prerequisites run first.
+    | { command: 'sendRequest'; request: AzInvokeHttpRequest; runDependencies?: boolean }
     // Save the form's current request. The extension replies with `requestSaved` or `saveError`.
     | { command: 'saveRequest'; request: AzInvokeHttpRequest }
     // Ask the extension to prompt for a new name. It replies with `renamed`.
@@ -38,7 +38,23 @@ export type HttpResponseMessage =
     // The last `saveRequest` failed. `message` is shown above the form.
     | { command: 'saveError'; message: string }
     // The invocation was renamed. The new name counts as unsaved until the next save.
-    | { command: 'renamed'; name: string };
+    | { command: 'renamed'; name: string }
+    // The saved invocations this request can link to changed.
+    | { command: 'sources'; sources: InvocationSource[] };
+
+/**
+ * An option in the dependency pickers. Only the ID and name cross to the webview; request details stay in the extension.
+ */
+export interface InvocationSource {
+    /**
+     * Invocation ID, stored in `dependsOn` and in each binding's `sourceId`.
+     */
+    id: string;
+    /**
+     * Display name shown in the picker.
+     */
+    name: string;
+}
 
 /**
  * Initial state embedded in the webview page. Later changes arrive as messages.
@@ -60,6 +76,10 @@ export interface HttpRequestViewConfiguration {
      * Whether the initial form matches an invocation already in the session collection. A new draft starts unsaved.
      */
     saved: boolean;
+    /**
+     * Saved invocations the Dependencies tab can link to, other than this one.
+     */
+    sources?: InvocationSource[];
 }
 
 /**
@@ -176,4 +196,85 @@ export interface HttpRequestViewLabels {
      * Shown when a run used the saved invocation instead of the form, such as a run started by a tool.
      */
     savedInvocationHint: string;
+
+    // ---- Dependencies tab ----
+    dependencies: DependencyLabels;
+}
+
+/**
+ * Localized strings for the Dependencies tab and its pickers.
+ */
+export interface DependencyLabels {
+    /**
+     * Dependencies tab title.
+     */
+    title: string;
+    /**
+     * Short description at the top of the Dependencies tab.
+     */
+    hint: string;
+    /**
+     * Tooltip and accessible name of a dependency's grip, which drags it or moves it with the arrow keys.
+     */
+    reorder: string;
+    /**
+     * Accessible name of the picker that adds a dependency.
+     */
+    addRequest: string;
+    /**
+     * Accessible name of the button that removes a dependency and its variables.
+     */
+    removeRequest: string;
+    /**
+     * Button under a dependency that adds a variable filled from that request.
+     */
+    addVariable: string;
+    /**
+     * Accessible name of a variable's remove button.
+     */
+    removeVariable: string;
+    /**
+     * Caption above a value's variable name field.
+     */
+    name: string;
+    /**
+     * Tooltip of a value's variable field: placeholder syntax, JSON typing, and `{{guid}}`.
+     */
+    nameTooltip: string;
+    /**
+     * Caption above a value's selector field, such as `/body/id`.
+     */
+    pointer: string;
+    /**
+     * Tooltip of a value's selector field, with example selectors.
+     */
+    pointerTooltip: string;
+    /**
+     * Accessible name of the picker's list of requests.
+     */
+    selectSource: string;
+    /**
+     * Placeholder of the picker's search field.
+     */
+    search: string;
+    /**
+     * Shown in the picker when no request matches the search.
+     */
+    noResults: string;
+    /**
+     * Shown in place of the name of a dependency that is no longer in the collection.
+     */
+    unavailable: string;
+    /**
+     * Button in the request bar that runs the prerequisites, then this request. Shown only when there are prerequisites.
+     */
+    runChain: string;
+    /**
+     * Tooltip of Run chain, warning that it reruns prerequisites.
+     */
+    runChainTooltip: string;
+    /**
+     * Tooltip of Send while the request has prerequisites, explaining that it reuses their results.
+     */
+    sendTooltip: string;
 }

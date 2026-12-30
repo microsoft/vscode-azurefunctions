@@ -3,9 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { httpMethods, type AzInvokeHttpRequest } from '../../../azureInvoke/models/azInvokeHttpSchema';
+import { getRequestDependencies, httpMethods, type AzInvokeHttpRequest } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { type HttpRequestMessage, type HttpRequestViewConfiguration, type HttpRequestViewLabels, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
 import { EntryTable } from './EntryTable';
+import { ResponseBindingsEditor } from './ResponseBindingsEditor';
 import { formatResponseBody, splitIntoBlocks } from './formatResponseBody';
 import { loadText, readText } from './loadedText';
 import './httpRequestView.css';
@@ -33,7 +34,7 @@ function getElement<T extends HTMLElement>(selector: string): T {
  *
  * The view talks to the extension only through messages:
  * - It sends `HttpRequestMessage`s through `api.postMessage`: ready, save, send, cancel, and rename.
- * - It receives `HttpResponseMessage`s on `window`: run progress, save results, and renames.
+ * - It receives `HttpResponseMessage`s on `window`: run progress, save results, renames, and dependency sources.
  *
  * The view never holds the saved invocation. It reads the form into a new request whenever it saves or sends.
  */
@@ -66,6 +67,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
                     <label class="method-field"><span class="sr-only" data-label="method"></span><select id="method"></select></label>
                     <label class="url-field"><span class="sr-only" data-label="url"></span><input id="url" type="url" placeholder="http://localhost:7071/api/HttpTrigger" required spellcheck="false"></label>
                     <button id="send" type="button" data-label="send"></button>
+                    <button id="run-chain" type="button" class="secondary" hidden></button>
                     <button id="abort" type="button" class="secondary" data-label="cancel" hidden></button>
                 </div>
                 <p class="hint" data-label="functionKeyHint"></p>
@@ -73,6 +75,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
                     <button id="params-tab" type="button" role="tab" aria-controls="params-panel" aria-selected="true" data-label="params"></button>
                     <button id="headers-tab" type="button" role="tab" aria-controls="headers-panel" aria-selected="false" tabindex="-1" data-label="headers"></button>
                     <button id="body-tab" type="button" role="tab" aria-controls="body-panel" aria-selected="false" tabindex="-1" data-label="body"></button>
+                    <button id="dependencies-tab" type="button" role="tab" aria-controls="dependencies-panel" aria-selected="false" tabindex="-1"></button>
                 </div>
                 <section id="params-panel" role="tabpanel" aria-labelledby="params-tab">
                     <div id="query-rows"></div><button id="add-query" type="button" class="secondary" data-label="add"></button>
@@ -85,6 +88,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
                     <textarea id="body" rows="9" spellcheck="false"></textarea>
                     <p id="body-hint" class="hint" data-label="getBodyHint"></p>
                 </section>
+                <section id="dependencies-panel" role="tabpanel" aria-labelledby="dependencies-tab" hidden></section>
             </form>
             <section class="response-section" aria-labelledby="response-heading">
                 <div class="response-heading"><h2 id="response-heading" data-label="response"></h2><output id="status" role="status"></output></div>
@@ -150,6 +154,29 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
         updateSaveState();
     }
     updateSaveState();
+
+    // ---- Dependencies ----
+    // The Dependencies tab edits which saved invocations this request waits on or reads values from.
+    // Run chain is shown only when there is at least one prerequisite to run.
+    const runChain = getElement<HTMLButtonElement>('#run-chain');
+    runChain.textContent = labels.dependencies.runChain;
+    runChain.title = labels.dependencies.runChainTooltip;
+    getElement('#dependencies-tab').textContent = labels.dependencies.title;
+    const dependencies = new ResponseBindingsEditor(configuration.request, configuration.sources ?? [], labels.dependencies, () => {
+        markDirty();
+        updateChain();
+    });
+    getElement('#dependencies-panel').append(dependencies.element);
+
+    /**
+     * Shows Run chain, and explains that Send reuses prerequisite results, only while the request has prerequisites.
+     */
+    function updateChain(): void {
+        const hasPrerequisites = getRequestDependencies(dependencies.read()).length > 0;
+        runChain.hidden = !hasPrerequisites;
+        getElement('#send').title = hasPrerequisites ? labels.dependencies.sendTooltip : '';
+    }
+    updateChain();
 
     // ---- Request fields ----
     const method = getElement<HTMLSelectElement>('#method');
@@ -218,8 +245,6 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
     updateBodyState();
 
     // ---- Saving ----
-    // The form has no dependency fields, so keep the links the request was opened with.
-    const { dependsOn, bindings } = configuration.request;
 
     /**
      * Reads the form into a new request. Save and Send both use it, so they always see the same values,
@@ -232,8 +257,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
             query: query.read(),
             headers: headers.read(),
             body: restoreLineEndings(body.value, openedBody),
-            ...(bindings ? { bindings } : {}),
-            ...(dependsOn ? { dependsOn } : {}),
+            ...dependencies.read(),
         };
     }
 
@@ -276,6 +300,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
     function setSending(value: boolean): void {
         sending = value;
         send.disabled = value;
+        runChain.disabled = value;
         send.textContent = value ? labels.sending : labels.send;
         abort.hidden = !value;
         getElement('#response-body').setAttribute('aria-busy', String(value));
@@ -304,8 +329,9 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
     }
     /**
      * Sends the form's current request to the extension, unless the browser reports an invalid field, such as an empty URL.
+     * With `runDependencies`, its prerequisites run first.
      */
-    function sendRequest(): void {
+    function sendRequest(runDependencies = false): void {
         if (sending || !getElement<HTMLFormElement>('#request-form').reportValidity()) {
             return;
         }
@@ -314,6 +340,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
         startRequest(false);
         api.postMessage({
             command: 'sendRequest',
+            runDependencies,
             request: readRequest(),
         });
     }
@@ -325,6 +352,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
             sendRequest();
         }
     });
+    runChain.addEventListener('click', () => sendRequest(true));
     abort.addEventListener('click', () => api.postMessage({ command: 'abortRequest' }));
     // ---- Messages from the extension ----
     window.addEventListener('message', (event: MessageEvent<HttpResponseMessage>) => {
@@ -397,10 +425,15 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
                 saveError.hidden = false;
                 updateSaveState();
                 break;
+
+            // The saved invocations this request can depend on changed.
+            case 'sources':
+                dependencies.setSources(message.sources);
+                break;
         }
     });
 
-    // Tell the extension the view is listening, so it replays any run in progress.
+    // Tell the extension the view is listening, so it sends the dependency sources and replays any run in progress.
     api.postMessage({ command: 'ready' });
 }
 
