@@ -131,7 +131,7 @@ export function ConnectorTriggerSetupPage({
         [labels.event, viewModel.event],
         [labels.tenant, resources?.tenant],
         [labels.cloud, resources?.cloud],
-    ];
+    ].filter(([, value]) => value);
     return (
         <main className="page connector-parameters connector-setup">
             <header className="gallery-header">
@@ -158,9 +158,9 @@ export function ConnectorTriggerSetupPage({
                 {(working || loading) && <div className="setup-progress" role="status" aria-live="polite">
                     <Spinner size="small" label={status} labelPosition="after" />
                 </div>}
-                <dl className="parameter-context">
-                    {context.filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-                </dl>
+                {context.length > 0 && <dl className="parameter-context">
+                    {context.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+                </dl>}
                 <h2>{labels.resources}</h2>
                 <p className="parameter-notice">{labels.scopeNotice}</p>
                 <AzureContextFields
