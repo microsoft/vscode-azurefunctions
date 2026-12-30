@@ -58,7 +58,7 @@ export function createHttpInvocationTool(collection: InvocationCollection): Copi
 
 /**
  * Fills in missing request fields, assigns a new ID, and saves the definition without sending it.
- * Binding sources missing from `dependsOn` are appended to it, matching what the editor's Dependencies tab saves.
+ * Binding sources missing from `dependsOn` are appended to it, in the order the editor's Dependencies tab shows them.
  */
 function saveHttpInvocation(collection: InvocationCollection, input: z.infer<typeof httpInvocationInputSchema>): HttpInvocation {
     const dependsOn = getRequestDependencies(input);

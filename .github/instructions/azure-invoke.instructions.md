@@ -42,7 +42,7 @@ A binding has a variable `name`, a source invocation ID `sourceId`, and a select
 
 Each binding makes its `sourceId` a prerequisite because the request needs that result. `dependsOn` lists prerequisites in run order, with or without bindings. `getRequestDependencies` combines both into one list of unique prerequisite IDs for the chain planner: `dependsOn` first, then binding sources it doesn't list. A prerequisite's own prerequisites still run before it.
 
-The editor's Dependencies tab shows one ordered list of requests. Each request in it holds the variables filled from it. Saving writes the whole list to `dependsOn` in display order, so the order users see, including after drag and drop, is the run order. Each variable is saved as a binding, a name plus a selector, and never as the value it resolves to.
+The editor's Dependencies tab shows one ordered list of requests. Each request in it holds the variables filled from it. The order users see, including after drag and drop, is the run order. After an edit on this tab, Save and Send write the whole list to `dependsOn` in display order. Until then they keep the loaded `bindings` and `dependsOn` unchanged, because the chain runner treats a result sent with a different definition as out of date. Each variable is saved as a binding, a name plus a selector, and never as the value it resolves to.
 
 Binding names are case-sensitive and use 1 to 64 ASCII letters, digits, underscores, or hyphens. A digit can come first, but a hyphen cannot. For example, `{{2fa-code}}` is valid. These names are local aliases, so they do not have to match the field names in the API response. `guid` is reserved.
 
@@ -87,7 +87,7 @@ For example, if `get-account` returns `{"active":false}`, a dependent request ca
 - `src/azureInvoke` never imports from `tree`, `commands`, `webviews`, or `chat`.
 - **Create Invocation...** opens the manual editor directly while only one trigger type is supported. Ask for a trigger type only when the choice changes which editor opens.
 - **Build Invocations with Copilot...** is a separate action in the empty Invoke view, view menu, and Command Palette. It opens the Azure Invoke agent to add invocations for supported triggers without replacing the collection, running invocations, or editing project files. Keep its label and prompt independent of trigger type.
-- The agent fills in each new invocation's dependencies (`dependsOn`, in run order) and the variables filled from them (`bindings`) so it can run the first time without manual wiring. `create_http_invocation` appends binding sources missing from `dependsOn`, so agent-created requests are saved the same way as editor saves.
+- The agent fills in each new invocation's dependencies (`dependsOn`, in run order) and the variables filled from them (`bindings`) so it can run the first time without manual wiring. `create_http_invocation` appends binding sources missing from `dependsOn`, so an agent-created request always lists every prerequisite in run order.
 - The agent groups new invocations by feature or workflow using the saved `group` field. Reuse existing group labels when they fit. The tree shows ungrouped invocations above folders without changing collection order. Bindings and `dependsOn` still control execution order.
 
 ## Collection file versioning
