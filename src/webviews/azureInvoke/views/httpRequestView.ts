@@ -6,6 +6,8 @@
 import { httpMethods, type AzInvokeHttpRequest } from '../../../azureInvoke/models/azInvokeHttpSchema';
 import { type HttpRequestMessage, type HttpRequestViewConfiguration, type HttpRequestViewLabels, type HttpResponseMessage } from '../shared/invocationEditorProtocol';
 import { EntryTable } from './EntryTable';
+import { formatResponseBody, splitIntoBlocks } from './formatResponseBody';
+import { loadText, readText } from './loadedText';
 import './httpRequestView.css';
 
 declare global {
@@ -30,10 +32,10 @@ function getElement<T extends HTMLElement>(selector: string): T {
  * Builds the HTTP request editor inside `#root` and wires it to the extension.
  *
  * The view talks to the extension only through messages:
- * - It sends `HttpRequestMessage`s through `api.postMessage`: ready, save, and rename.
- * - It receives `HttpResponseMessage`s on `window`: save results and renames.
+ * - It sends `HttpRequestMessage`s through `api.postMessage`: ready, save, send, cancel, and rename.
+ * - It receives `HttpResponseMessage`s on `window`: run progress, save results, and renames.
  *
- * The view never holds the saved invocation. It reads the form into a new request whenever it saves.
+ * The view never holds the saved invocation. It reads the form into a new request whenever it saves or sends.
  */
 export function render(_viewName: string, api: { postMessage(message: HttpRequestMessage): void }): void {
     const configuration: HttpRequestViewConfiguration = JSON.parse(decodeURIComponent(window.config._initialData));
@@ -63,6 +65,8 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
                 <div class="request-bar">
                     <label class="method-field"><span class="sr-only" data-label="method"></span><select id="method"></select></label>
                     <label class="url-field"><span class="sr-only" data-label="url"></span><input id="url" type="url" placeholder="http://localhost:7071/api/HttpTrigger" required spellcheck="false"></label>
+                    <button id="send" type="button" data-label="send"></button>
+                    <button id="abort" type="button" class="secondary" data-label="cancel" hidden></button>
                 </div>
                 <p class="hint" data-label="functionKeyHint"></p>
                 <div class="tabs" role="tablist" aria-label="">
@@ -82,6 +86,14 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
                     <p id="body-hint" class="hint" data-label="getBodyHint"></p>
                 </section>
             </form>
+            <section class="response-section" aria-labelledby="response-heading">
+                <div class="response-heading"><h2 id="response-heading" data-label="response"></h2><output id="status" role="status"></output></div>
+                <p id="saved-invocation-hint" class="hint" data-label="savedInvocationHint" hidden></p>
+                <p id="response-placeholder" class="hint" data-label="responsePlaceholder"></p>
+                <p id="error" role="alert" hidden></p>
+                <pre id="response-body" tabindex="0" hidden></pre>
+                <details id="response-headers" hidden><summary data-label="headers"></summary><pre></pre></details>
+            </section>
         </main>`;
 
     // ---- Labels and title ----
@@ -145,7 +157,8 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
         method.add(new Option(value, value));
     }
     method.value = configuration.request.method;
-    getElement<HTMLInputElement>('#url').value = configuration.request.url;
+    const url = getElement<HTMLInputElement>('#url');
+    loadText(url, configuration.request.url);
 
     const query = new EntryTable(getElement('#query-rows'), getElement<HTMLButtonElement>('#add-query'), configuration.request.query, labels, markDirty);
     const headers = new EntryTable(getElement('#header-rows'), getElement<HTMLButtonElement>('#add-header'), configuration.request.headers, labels, markDirty);
@@ -209,12 +222,13 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
     const { dependsOn, bindings } = configuration.request;
 
     /**
-     * Reads the form into a new request for Save, including unchecked rows and body text kept while the body is disabled.
+     * Reads the form into a new request. Save and Send both use it, so they always see the same values,
+     * including unchecked rows and body text kept while the body is disabled.
      */
     function readRequest(): AzInvokeHttpRequest {
         return {
             method: httpMethods[method.selectedIndex],
-            url: getElement<HTMLInputElement>('#url').value,
+            url: readText(url),
             query: query.read(),
             headers: headers.read(),
             body: restoreLineEndings(body.value, openedBody),
@@ -244,14 +258,120 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
         }
     });
 
-    // Enter in a field would submit the form and reload the page.
-    getElement<HTMLFormElement>('#request-form').addEventListener('submit', event => event.preventDefault());
+    // ---- Sending ----
+    const send = getElement<HTMLButtonElement>('#send');
+    const abort = getElement<HTMLButtonElement>('#abort');
+    const status = getElement<HTMLOutputElement>('#status');
+    const error = getElement('#error');
+    const responseBody = getElement('#response-body');
+    const responseHeaders = getElement('#response-headers');
+    /** Whether a run is in progress. Blocks a second Send until it finishes. */
+    let sending = false;
+    /** Sequence number of the latest run message applied. See the message listener below. */
+    let sequence = 0;
 
+    /**
+     * Switches the buttons between idle and running: disables Send and Run chain, and shows Cancel while running.
+     */
+    function setSending(value: boolean): void {
+        sending = value;
+        send.disabled = value;
+        send.textContent = value ? labels.sending : labels.send;
+        abort.hidden = !value;
+        getElement('#response-body').setAttribute('aria-busy', String(value));
+    }
+
+    /**
+     * Hides the previous attempt's response, error, and saved-invocation hint.
+     */
+    function clearResponse(): void {
+        error.hidden = true;
+        responseBody.hidden = true;
+        responseHeaders.hidden = true;
+        getElement('#response-placeholder').hidden = true;
+        getElement('#saved-invocation-hint').hidden = true;
+    }
+    /**
+     * Clears the previous response and shows the running state.
+     * `saved` shows a hint that the run used the saved invocation rather than what's in the form.
+     */
+    function startRequest(saved: boolean): void {
+        clearResponse();
+        getElement('#saved-invocation-hint').hidden = !saved;
+        status.textContent = labels.sending;
+        status.classList.remove('http-error');
+        setSending(true);
+    }
+    /**
+     * Sends the form's current request to the extension, unless the browser reports an invalid field, such as an empty URL.
+     */
+    function sendRequest(): void {
+        if (sending || !getElement<HTMLFormElement>('#request-form').reportValidity()) {
+            return;
+        }
+
+        // Show the running state right away. The extension's `requestStarted` message follows and repeats this.
+        startRequest(false);
+        api.postMessage({
+            command: 'sendRequest',
+            request: readRequest(),
+        });
+    }
+    // Keep Send out of form submission. Browsers press a submit button on Enter in any field, including query and header rows.
+    send.addEventListener('click', () => sendRequest());
+    url.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.isComposing) {
+            event.preventDefault();
+            sendRequest();
+        }
+    });
+    abort.addEventListener('click', () => api.postMessage({ command: 'abortRequest' }));
     // ---- Messages from the extension ----
     window.addEventListener('message', (event: MessageEvent<HttpResponseMessage>) => {
         const message = event.data;
 
+        // Run messages carry an increasing sequence number. On `ready` the extension replays the latest run's
+        // messages, so drop any that aren't newer than the last one applied.
+        if ('sequence' in message && message.sequence !== undefined) {
+            if (message.sequence <= sequence) {
+                return;
+            }
+            sequence = message.sequence;
+        }
+
         switch (message.command) {
+            // A run started, from this view or from elsewhere, such as a tool.
+            case 'requestStarted':
+                startRequest(message.saved);
+                break;
+
+            case 'response':
+                setSending(false);
+                status.textContent = `${message.response.status} \u00b7 ${message.response.duration} ms`;
+                status.classList.toggle('http-error', message.response.status >= 400);
+                responseBody.replaceChildren(...splitIntoBlocks(formatResponseBody(message.response.body)).map(text => {
+                    const block = document.createElement('div');
+                    block.textContent = text;
+                    return block;
+                }));
+                responseBody.hidden = false;
+                getElement('#response-headers pre').textContent = message.response.headers.map(entry => `${entry.name}: ${entry.value}`).join('\n');
+                responseHeaders.hidden = false;
+                break;
+
+            // No response: the run failed, was cancelled, or was blocked. Blocked shows as a warning, not an error.
+            case 'requestError':
+                // A request that failed its checks or was blocked publishes no start message, so clear the previous attempt here.
+                if (!sending) {
+                    clearResponse();
+                }
+                setSending(false);
+                status.textContent = '';
+                error.textContent = message.message;
+                error.classList.toggle('request-warning', !!message.blocked);
+                error.hidden = false;
+                break;
+
             // A rename is an unsaved change until the next save.
             case 'renamed':
                 if (invocationName !== message.name) {
@@ -280,7 +400,7 @@ export function render(_viewName: string, api: { postMessage(message: HttpReques
         }
     });
 
-    // Tell the extension the view is listening.
+    // Tell the extension the view is listening, so it replays any run in progress.
     api.postMessage({ command: 'ready' });
 }
 

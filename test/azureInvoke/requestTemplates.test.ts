@@ -182,6 +182,14 @@ suite('Azure Invoke validateRequestTemplate', () => {
         }));
     });
 
+    test('accepts whitespace around a saved URL, as URL parsing does', () => {
+        const input = template({ url: ` \n${url}/{{itemId}} `, bindings: [binding('itemId', '/body/id')] });
+        validateRequestTemplate(input);
+
+        const resolved = resolveRequestBindings(input, () => result('{"id":42}'));
+        assert.strictEqual(prepareAzInvokeHttpRequest(resolved).url.href, `${url}/42`);
+    });
+
     test('checks route placeholders on the template, so linked values may contain braces', () => {
         const input = template({ url: `${url}/{{itemId}}`, bindings: [binding('itemId', '/body/id')] });
         validateRequestTemplate(input);
@@ -209,6 +217,7 @@ suite('Azure Invoke validateRequestTemplate', () => {
     const invalidTemplates: { label: string; overrides: Partial<AzInvokeHttpRequest>; error: RegExp }[] = [
         // Placeholder syntax and placement.
         { label: 'a variable in the host', overrides: { url: 'http://{{guid}}/accounts' }, error: invokeErrorPatterns.variableInUrlHost },
+        { label: 'a variable in the host after leading whitespace', overrides: { url: ' http://{{guid}}/accounts' }, error: invokeErrorPatterns.variableInUrlHost },
         { label: 'an undeclared variable', overrides: { body: 'Client: {{missing}}' }, error: templateErrorPatterns.undeclaredVariable },
         { label: 'a malformed variable', overrides: { body: 'Client: {{guid' }, error: templateErrorPatterns.malformedVariable },
         // Send-time resolution rejects a stray '}}' too, so preflight must catch it before prerequisites run.

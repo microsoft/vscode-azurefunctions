@@ -23,7 +23,8 @@ export function assertWellFormedPlaceholders(template: string): void {
 }
 
 // Match the scheme and authority (e.g. 'http://localhost:7071' from 'http://localhost:7071/api/accounts').
-export const httpAuthorityPattern = /^https?:\/\/[^/?#]+/i;
+// Allow leading whitespace because URL parsing ignores it and saved URLs keep it.
+export const httpAuthorityPattern = /^\s*https?:\/\/[^/?#]+/i;
 
 export function shouldExpectJsonBody({ body, headers }: AzInvokeHttpRequest): boolean {
     const contentType = headers.find(header =>

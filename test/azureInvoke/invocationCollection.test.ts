@@ -311,8 +311,14 @@ suite('Azure Invoke collection and tree', () => {
             // A second Open while the first waits on its confirmation neither prompts nor replaces anything.
             let confirmFirst!: () => void;
             const firstContext = await createTestActionContext();
-            firstContext.ui.showWarningMessage = () => new Promise<vscode.MessageItem>(resolve => confirmFirst = () => resolve({ title: 'Open Collection' }));
+            const firstPrompted = new Promise<void>(prompted => {
+                firstContext.ui.showWarningMessage = () => new Promise<vscode.MessageItem>(resolve => {
+                    confirmFirst = () => resolve({ title: 'Open Collection' });
+                    prompted();
+                });
+            });
             const firstOpen = openCollection(firstContext, first);
+            await firstPrompted;
             const secondContext = await createTestActionContext();
             let secondPrompted = false;
             secondContext.ui.showWarningMessage = async () => { secondPrompted = true; throw new UserCancelledError(); };
@@ -331,6 +337,18 @@ suite('Azure Invoke collection and tree', () => {
             confirmedContext.ui.showWarningMessage = async () => ({ title: 'Open Collection' });
             await openCollection(confirmedContext, second);
             assert.deepStrictEqual(invoke.collection.list(), [fromSecond]);
+
+            // A draft created while the file picker is open still gets the confirmation, and cancelling keeps it.
+            invoke.collection.replaceAll([]);
+            const pickingContext = await createTestActionContext();
+            pickingContext.ui.showOpenDialog = async () => {
+                invoke.editorManager.open(invoke.collection.createDraft(), false);
+                return [first];
+            };
+            pickingContext.ui.showWarningMessage = async () => { throw new UserCancelledError(); };
+            await assert.rejects(openCollection(pickingContext), isUserCancelledError);
+            assert.strictEqual(invoke.editorManager.size, 1);
+            assert.deepStrictEqual(invoke.collection.list(), []);
         } finally {
             ext.invocationCollection = original.collection;
             ext.chainInvocationRunner = original.chainRunner;

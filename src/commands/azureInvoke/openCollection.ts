@@ -10,7 +10,7 @@ import { type HttpInvocation } from '../../azureInvoke/models/azInvokeHttpSchema
 import { ext } from '../../extensionVariables';
 import { localize } from '../../localize';
 
-/** Set while an Open Collection runs, from its confirmation through the file read, so only one Open can replace the collection. */
+/** Set while an Open Collection runs, from its file picker through its confirmation, so only one Open can replace the collection. */
 let opening = false;
 
 /**
@@ -26,6 +26,9 @@ export async function openCollection(context: IActionContext, uri?: unknown): Pr
 
     opening = true;
     try {
+        const collection = await openCollectionFile(context, uri instanceof vscode.Uri ? uri : undefined);
+
+        // Check for work to lose only after the file is loaded, so a draft created while it loads isn't discarded without warning.
         if (ext.invocationCollection.list().length || ext.invocationEditorManager.size) {
             await context.ui.showWarningMessage(
                 localize('azureInvoke.replaceCollection', 'Opening a collection replaces the current session collection and closes its request tabs. Unsaved edits and invocations not exported to a collection file will be lost.'),
@@ -33,8 +36,6 @@ export async function openCollection(context: IActionContext, uri?: unknown): Pr
                 { title: localize('azureInvoke.openCollectionConfirm', 'Open Collection') },
             );
         }
-
-        const collection = await openCollectionFile(context, uri instanceof vscode.Uri ? uri : undefined);
 
         ext.invocationEditorManager.closeAll();
         ext.chainInvocationRunner.clear();
