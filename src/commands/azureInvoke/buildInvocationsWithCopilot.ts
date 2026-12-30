@@ -16,7 +16,10 @@ export async function buildInvocationsWithCopilot(): Promise<void> {
         'Add invocations for the supported triggers and endpoints that do not already have one. Keep my existing collection. ' +
         'Summarize what you added and skipped. Do not run invocations or edit project files.');
     try {
-        await vscode.commands.executeCommand('workbench.action.chat.open', { mode: 'Azure Invoke', query, newSession: true });
+        // chat.open reuses the current chat. Use it to show the Chat view and select the agent, which the new chat keeps.
+        await vscode.commands.executeCommand('workbench.action.chat.open', { mode: 'Azure Invoke', query, isPartialQuery: true });
+        // Send the prompt with newChat, so cancelling its pending edits warning doesn't send it to the old chat.
+        await vscode.commands.executeCommand('workbench.action.chat.newChat', { inputValue: query });
     } catch (error) {
         if (isUserCancelledError(error)) {
             throw error;

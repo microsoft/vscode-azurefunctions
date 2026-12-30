@@ -164,6 +164,19 @@ suite('Azure Invoke MCP tools', () => {
         }
     });
 
+    test('MCP create and list calls report cancellation when already cancelled', async () => {
+        const invoke = await createInvokeWithEditors();
+        try {
+            const extras = { signal: AbortSignal.abort(), requestId: 'cancelled' };
+            const create = createHttpInvocationTool(invoke.collection);
+            const list = listHttpInvocationsTool(invoke.collection, invoke.chainRunner);
+            await assert.rejects(async () => create.execute({ name: 'Cancelled', url: `${testServer.baseUrl}/echo` }, extras), isUserCancelledError);
+            await assert.rejects(async () => list.execute(undefined, extras), isUserCancelledError);
+        } finally {
+            invoke.dispose();
+        }
+    });
+
     test('agents can distinguish failed saved requests from requests that have not run', async () => {
         const invoke = await createInvokeWithEditors();
         const failed = { id: 'saved-failure', name: 'Failed request', group: 'Accounts', request: request({ url: `${testServer.baseUrl}/error` }) };

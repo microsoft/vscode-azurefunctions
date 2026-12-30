@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { callWithTelemetryAndErrorHandling, nonNullValue, UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { callWithTelemetryAndErrorHandling, UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import { type CopilotTool } from '@microsoft/vscode-inproc-mcp';
 import { randomUUID } from 'crypto';
 import * as z from 'zod/mini';
@@ -51,7 +51,12 @@ export function createHttpInvocationTool(collection: InvocationCollection): Copi
                 };
             });
 
-            return nonNullValue(result, 'createdInvocation');
+            // Azure Tools handles cancellation without rethrowing it, even when rethrow is enabled.
+            if (!result) {
+                throw new UserCancelledError(createHttpInvocationToolName);
+            }
+
+            return result;
         },
     };
 }
