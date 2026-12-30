@@ -8,6 +8,7 @@ import { type DebugConfiguration, type TaskDefinition } from 'vscode';
 import { func, hostStartCommand, hostStartTaskName, packCommand, packTaskName, remoteBuildSetting, type ProjectLanguage } from '../../../constants';
 import { goDebugConfig } from '../../../debug/GoDebugProvider';
 import { getFuncWatchProblemMatcher } from '../../../vsCodeConfig/settings';
+import { type ITask } from '../../../vsCodeConfig/tasks';
 import { type IProjectWizardContext } from '../../createNewProject/IProjectWizardContext';
 import { InitVSCodeStepBase } from './InitVSCodeStepBase';
 import { ensureGitIgnoreContents } from './PythonInitVSCodeStep';
@@ -38,6 +39,13 @@ export class GoInitVSCodeStep extends InitVSCodeStepBase {
                 command: packCommand,
             },
         ];
+    }
+
+    /**
+     * Some Go templates ship a "shell" task with the same label as our "func" task. F5 finds the task by label, so only one can stay.
+     */
+    protected isConflictingTask(existingTask: ITask): boolean {
+        return existingTask.label === hostStartTaskName && existingTask.type !== func;
     }
 
     protected getDebugConfiguration(): DebugConfiguration {
