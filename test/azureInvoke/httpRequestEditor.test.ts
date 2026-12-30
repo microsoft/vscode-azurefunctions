@@ -222,11 +222,11 @@ suite('Azure Invoke request editor', () => {
         }
     });
 
-    test('a prerequisite sent from its tab stays current, with or without saved blank rows or a trailing space in its URL', async () => {
+    test('a prerequisite sent from its tab stays current, with or without saved blank rows or spaces around its URL', async () => {
         const invoke = await createInvokeWithEditors();
         const [source, target] = accountChain();
         try {
-            for (const edits of [{}, { headers: [{ name: '', value: '' }] }, { url: `${source.request.url} ` }]) {
+            for (const edits of [{}, { headers: [{ name: '', value: '' }] }, { url: ` ${source.request.url} ` }]) {
                 const prerequisite = { ...source, request: { ...source.request, ...edits } };
                 invoke.collection.saveMany([prerequisite, target]);
                 // Start without the last pass's response, which the tab would show before the new one arrives.
