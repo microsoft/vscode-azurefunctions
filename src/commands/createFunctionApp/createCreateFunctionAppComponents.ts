@@ -9,13 +9,14 @@ import { type AzureWizardExecuteStep, type AzureWizardPromptStep, type ISubscrip
 import { FuncVersion, latestGAVersion, tryParseFuncVersion } from "../../FuncVersion";
 import { DurableBackend, funcVersionSetting, ProjectLanguage } from "../../constants";
 import { tryGetLocalFuncVersion } from "../../funcCoreTools/tryGetLocalFuncVersion";
+import { localize } from "../../localize";
 import { type ICreateFunctionAppContext } from "../../tree/SubscriptionTreeItem";
 import { createActivityContext } from "../../utils/activityUtils";
 import { durableUtils } from "../../utils/durableUtils";
 import { getRootFunctionsWorkerRuntime, getWorkspaceSetting, getWorkspaceSettingFromAnyFolder } from "../../vsCodeConfig/settings";
 import { AuthenticationPromptStep } from "./AuthenticationPromptStep";
 import { FunctionAppCreateStep } from "./FunctionAppCreateStep";
-import { allAvailableFunctionAppHostingPlans, FunctionAppHostingPlans, FunctionAppHostingPlanStep } from "./FunctionAppHostingPlanStep";
+import { allAvailableFunctionAppHostingPlans, FunctionAppHostingPlans, FunctionAppHostingPlanStep, isFlexConsumptionSupported } from "./FunctionAppHostingPlanStep";
 import { type IFunctionAppWizardContext } from "./IFunctionAppWizardContext";
 import { ConfigureCommonNamesStep } from "./UniqueNamePromptStep";
 import { ContainerizedFunctionAppCreateStep } from "./containerImage/ContainerizedFunctionAppCreateStep";
@@ -89,8 +90,15 @@ export async function createCreateFunctionAppComponents(context: ICreateFunction
     promptSteps.push(new AuthenticationPromptStep());
 
     if (!wizardContext.advancedCreation) {
+        const flexSupported = isFlexConsumptionSupported(wizardContext);
+        if (!wizardContext.dockerfilePath && !flexSupported && wizardContext.durableStorageType === DurableBackend.DTS) {
+            // Durable Task Scheduler requires Flex Consumption or Premium, and the default flow can't configure Premium
+            throw new Error(localize('dtsRequiresAdvancedInChina', 'Durable Task Scheduler requires a Flex Consumption or Premium plan. Flex Consumption is not available in this cloud, so use "Create Function App in Azure... (Advanced)" and select a Premium plan.'));
+        }
         // if the user is deploying to a container app, do not use a flex consumption plan
-        wizardContext.useFlexConsumptionPlan = !wizardContext.dockerfilePath;
+        // if Flex Consumption is unsupported (e.g. Azure China), use a Consumption plan instead
+        wizardContext.useFlexConsumptionPlan = !wizardContext.dockerfilePath && flexSupported;
+        wizardContext.useConsumptionPlan = !wizardContext.dockerfilePath && !wizardContext.useFlexConsumptionPlan;
         // Some languages (e.g. Go) use a different worker runtime ('native') than their stacks API value ('go')
         const stackFilterOverrides: Partial<Record<ProjectLanguage, string>> = {
             [ProjectLanguage.Go]: 'go',
