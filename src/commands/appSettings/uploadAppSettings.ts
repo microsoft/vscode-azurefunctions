@@ -8,7 +8,7 @@ import { confirmOverwriteSettings } from "@microsoft/vscode-azext-azureappservic
 import { AppSettingsTreeItem, type IAppSettingsClient } from "@microsoft/vscode-azext-azureappsettings";
 import { AzExtFsExtra, nonNullValue, type IActionContext, type ISubscriptionActionContext } from "@microsoft/vscode-azext-utils";
 import * as vscode from 'vscode';
-import { ConnectionKey, functionFilter, localEventHubsEmulatorConnectionRegExp, localSettingsFileName, localStorageEmulatorConnectionString } from "../../constants";
+import { ConnectionKey, functionFilter, localEventHubsEmulatorConnectionRegExp, localSettingsFileName, localStorageEmulatorConnectionString, workerRuntimeKey } from "../../constants";
 import { viewOutput } from "../../constants-nls";
 import { ext } from "../../extensionVariables";
 import { type ILocalSettingsJson } from "../../funcConfig/local.settings";
@@ -106,7 +106,19 @@ export async function uploadAppSettingsInternal(context: IActionContext, client:
         }
 
         await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: localize('uploadingSettingsTo', 'Uploading settings to "{0}"...', client.fullName) }, async () => {
-            await client.updateApplicationSettings(remoteSettings);
+            try {
+                await client.updateApplicationSettings(remoteSettings);
+            } catch (error) {
+                // Flex Consumption apps reject FUNCTIONS_WORKER_RUNTIME as an app setting, but the local project needs it
+                // to debug locally, so upload again without it rather than asking the user to remove it from the file
+                if (!remoteSettings.properties?.[workerRuntimeKey] || !isFlexConsumptionRuntimeError(error)) {
+                    throw error;
+                }
+
+                delete remoteSettings.properties?.[workerRuntimeKey];
+                ext.outputChannel.appendLog(localize('excludedFlexRuntime', 'Flex Consumption apps do not support the "{0}" app setting, so it was not uploaded.', workerRuntimeKey), { resourceName: client.fullName });
+                await client.updateApplicationSettings(remoteSettings);
+            }
         });
 
         ext.outputChannel.appendLog(localize('uploadedSettings', 'Successfully uploaded settings.'), { resourceName: client.fullName });
@@ -119,4 +131,9 @@ export async function uploadAppSettingsInternal(context: IActionContext, client:
     } else {
         throw new Error(localize('noSettings', 'No settings found in "{0}".', localSettingsFileName));
     }
+}
+
+function isFlexConsumptionRuntimeError(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error);
+    return new RegExp(`${workerRuntimeKey}.*Flex Consumption`, 'i').test(message);
 }
