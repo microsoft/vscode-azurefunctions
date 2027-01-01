@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+* [[5470](https://github.com/microsoft/vscode-azurefunctions/pull/5470)] Upload local settings again without `FUNCTIONS_WORKER_RUNTIME` when a Flex Consumption app rejects it, instead of failing with the raw service error ([5462](https://github.com/microsoft/vscode-azurefunctions/issues/5462))
 * [[5463](https://github.com/microsoft/vscode-azurefunctions/pull/5463)] Stop `git clone` from reading template repository URLs as options.
 * [[5460](https://github.com/microsoft/vscode-azurefunctions/pull/5460)] Avoid false startup version-check failures when a custom Core Tools path is configured or Windows npm lists Core Tools but `func` is not on `PATH`.
 * [[5430](https://github.com/microsoft/vscode-azurefunctions/pull/5430)] Prune unselected connector webhook functions referenced by supported deployment-hook statements and inline lists ([5411](https://github.com/microsoft/vscode-azurefunctions/issues/5411)); other sample shapes remain conservatively preserved.
